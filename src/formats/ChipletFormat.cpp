@@ -265,7 +265,7 @@ const std::vector<ChipletFormat::string_type>& ChipletFormat::warnings() const
 }
 
 std::unique_ptr<Assembly> ChipletFormat::load(const string_type& path,
-    UnfinishedDesign unfinished)
+    UnfinishedDesign unfinished, OpenAs /*openAs*/)
 {
     const auto identity = canonical_destination(path);
     const auto text = read_binary(path);

@@ -93,6 +93,14 @@ enum class UnfinishedDesign {
     OpenReadOnly,    // load it; its persistence says read_only() and saves refuse
 };
 
+// Whether load() opens a design for editing or to view only. A design opened
+// view only is read_only() and every save of it is refused, as an unfinished
+// one is; a run hands Studio a design derived from a source file this way.
+enum class OpenAs {
+    Editable,
+    ViewOnly,
+};
+
 /**
  * ChipletFormat handles reading and writing .chiplet files.
  * Throws ChipletFormatException on errors.
@@ -113,7 +121,8 @@ public:
      * @throws ChipletFormatException on parse error
      */
     std::unique_ptr<Assembly> load(const string_type& path,
-        UnfinishedDesign unfinished = UnfinishedDesign::Refuse);
+        UnfinishedDesign unfinished = UnfinishedDesign::Refuse,
+        OpenAs openAs = OpenAs::Editable);
 
     /**
      * Save an assembly to a .chiplet file.

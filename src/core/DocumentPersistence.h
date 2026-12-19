@@ -68,9 +68,13 @@ struct DocumentPersistence {
     // The command that finishes it: the file's _metadata.finalizer, or the
     // format's default. Empty for a finished design.
     std::string finalizer() const { return m_finalizer.value_or(std::string()); }
+    // The caller opened it view only (ChipletFormat::load with OpenAs::ViewOnly,
+    // from Studio's --view-only argument). Set only by ChipletFormat.
+    bool view_only() const { return m_view_only; }
 private:
     friend class ChipletFormat;
     std::optional<std::string> m_finalizer;
+    bool m_view_only = false;
     // Process-local document capability, not serialized or a cryptographic key.
     std::shared_ptr<const int> m_identity = std::make_shared<const int>(0);
 };

@@ -18,6 +18,7 @@
 #include "ExportPngDialog.h"
 #include "ViewingNotesBar.h"
 #include "UnfinishedDesignBanner.h"
+#include "ReadOnlyWiring.h"
 #include "ShortcutPolicy.h"
 #include "DockWidthPolicy.h"
 #include "PanelWiring.h"
@@ -1770,14 +1771,9 @@ void MainWindow::setupAutoSave()
 
 void MainWindow::applyDocumentReadOnly()
 {
-    const bool readOnly = m_assembly && m_assembly->document_persistence().read_only();
-    if (m_unfinishedBanner) {
-        if (m_assembly) m_unfinishedBanner->showFor(m_assembly->document_persistence());
-        else m_unfinishedBanner->hide();
-    }
-    if (m_saveAction) m_saveAction->setEnabled(!readOnly);
-    if (m_saveAsAction) m_saveAsAction->setEnabled(!readOnly);
-    if (readOnly && m_autoSaveTimer) m_autoSaveTimer->stop();
+    chiplet::applyDocumentReadOnly(m_assembly ? &m_assembly->document_persistence() : nullptr,
+                                   m_unfinishedBanner, m_saveAction, m_saveAsAction,
+                                   m_autoSaveTimer);
 }
 
 void MainWindow::onAutoSave()

@@ -1,0 +1,46 @@
+// SPDX-FileCopyrightText: 2026 IHP GmbH
+// SPDX-License-Identifier: GPL-3.0-or-later
+/*
+ * ReadOnlyWiring.h - What MainWindow turns off for a read-only design
+ *
+ * Out of MainWindow so that a test can call it with real actions and a real
+ * timer: no test can build MainWindow itself.
+ */
+#ifndef CHIPLET_UI_READONLYWIRING_H
+#define CHIPLET_UI_READONLYWIRING_H
+
+#include "core/DocumentPersistence.h"
+#include "formats/ChipletFormat.h"
+#include "ui/UnfinishedDesignBanner.h"
+
+#include <QAction>
+#include <QTimer>
+
+namespace chiplet {
+
+// `document` is null when no design is open. A read-only design shows the
+// banner, has Save and Save As off and stops the autosave timer.
+inline void applyDocumentReadOnly(const DocumentPersistence* document,
+                                  UnfinishedDesignBanner* banner,
+                                  QAction* save, QAction* saveAs, QTimer* autosave)
+{
+    const bool readOnly = document && document->read_only();
+    if (banner) {
+        if (document) banner->showFor(*document);
+        else banner->hide();
+    }
+    if (save) save->setEnabled(!readOnly);
+    if (saveAs) saveAs->setEnabled(!readOnly);
+    if (readOnly && autosave) autosave->stop();
+}
+
+// How a file is opened.
+inline OpenAs openAsFor(OpenAs asked, bool /*viewOnlySession*/,
+                        const DocumentPersistence* /*reloading*/ = nullptr)
+{
+    return asked;
+}
+
+} // namespace chiplet
+
+#endif // CHIPLET_UI_READONLYWIRING_H

@@ -1,0 +1,240 @@
+// SPDX-FileCopyrightText: 2026 IHP GmbH
+// SPDX-License-Identifier: GPL-3.0-or-later
+/*
+ * A design opened with --view-only (a run hands Studio a design it derived
+ * from a source file this way) is read-only: Save and Save As are off, it
+ * does not auto-save, every save of it is refused, and it stays view only
+ * through a recovery checkpoint. The same file opened without the argument
+ * is editable as before.
+ */
+
+#include <gtest/gtest.h>
+
+#include "core/Assembly.h"
+#include "core/DocumentPersistence.h"
+#include "formats/ChipletFormat.h"
+#include "ui/LaunchArgs.h"
+#include "ui/ReadOnlyWiring.h"
+#include "ui/UnfinishedDesignBanner.h"
+
+#include <QAction>
+#include <QTimer>
+
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace chiplet;
+namespace fs = std::filesystem;
+
+namespace {
+
+std::string readFile(const fs::path& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+std::size_t filesIn(const fs::path& dir)
+{
+    return static_cast<std::size_t>(
+        std::distance(fs::directory_iterator(dir), fs::directory_iterator()));
+}
+
+// A fresh directory per test holding a copy of a finished design.
+class OpenViewOnly : public ::testing::Test {
+protected:
+    void SetUp() override
+    {
+        const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
+        dir = fs::temp_directory_path() / ("chiplet-view-only-" + std::string(info->name()));
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        design = dir / "design.chiplet";
+        fs::copy_file(fs::path(FIXTURES_DIR) / "minimal.chiplet", design);
+    }
+    void TearDown() override { fs::remove_all(dir); }
+
+    fs::path dir;
+    fs::path design;
+};
+
+} // namespace
+
+// The document, and what MainWindow turns off for it.
+TEST_F(OpenViewOnly, OpensViewOnlyWithSaveSaveAsAndAutosaveOff)
+{
+    ChipletFormat format;
+    auto assembly = format.load(design.string(), UnfinishedDesign::OpenReadOnly,
+                                OpenAs::ViewOnly);
+    ASSERT_NE(assembly, nullptr);
+    EXPECT_EQ(assembly->name(), "Test Assembly");  // the file was read
+    EXPECT_TRUE(assembly->document_persistence().view_only());
+    EXPECT_TRUE(assembly->document_persistence().read_only());
+
+    QAction save(nullptr), saveAs(nullptr);
+    QTimer autosave;
+    autosave.start(60000);
+    UnfinishedDesignBanner banner;
+    applyDocumentReadOnly(&assembly->document_persistence(), &banner, &save, &saveAs, &autosave);
+    EXPECT_FALSE(save.isEnabled());
+    EXPECT_FALSE(saveAs.isEnabled());
+    EXPECT_FALSE(autosave.isActive());
+    // A banner says so. Its words are not checked here.
+    EXPECT_FALSE(banner.isHidden());
+    EXPECT_FALSE(banner.text().isEmpty());
+}
+
+TEST_F(OpenViewOnly, EverySaveIsRefusedAndNoFileIsWritten)
+{
+    const std::string before = readFile(design);
+    ChipletFormat format;
+    auto assembly = format.load(design.string(), UnfinishedDesign::OpenReadOnly,
+                                OpenAs::ViewOnly);
+    const fs::path elsewhere = dir / "saved_as.chiplet";
+
+    const auto expectRefused = [&](auto&& save, const char* what) {
+        try {
+            save();
+            ADD_FAILURE() << what << " was not refused";
+        } catch (const ChipletFormatException& e) {
+            EXPECT_NE(std::string(e.what()).find("view only"), std::string::npos)
+                << what << ": " << e.what();
+        }
+    };
+    expectRefused([&] { format.save(*assembly, design.string()); }, "Save");
+    expectRefused([&] { format.save(*assembly, elsewhere.string()); }, "Save As");
+    expectRefused([&] { format.save(*assembly, (dir / "design.autosave.x.chiplet").string(),
+                                    SavePurpose::Autosave); }, "Autosave");
+    // A caller holding a const document reaches the save through this overload.
+    // The Python save_assembly passes a non-const one, as the Save case above.
+    const Assembly& constAssembly = *assembly;
+    expectRefused([&] { (void)format.save(constAssembly, elsewhere.string()); }, "const save");
+
+    EXPECT_EQ(readFile(design), before);
+    EXPECT_EQ(filesIn(dir), 1u) << "a save or a sidecar wrote a file";
+    EXPECT_TRUE(assembly->document_persistence().view_only());
+}
+
+TEST_F(OpenViewOnly, ARecoveryCheckpointOfItRecoversViewOnly)
+{
+    ChipletFormat format;
+    auto assembly = format.load(design.string(), UnfinishedDesign::OpenReadOnly,
+                                OpenAs::ViewOnly);
+    auto recovered = format.decode_recovery(format.encode_recovery(*assembly));
+    ASSERT_NE(recovered, nullptr);
+    EXPECT_TRUE(recovered->document_persistence().view_only());
+    EXPECT_TRUE(recovered->document_persistence().read_only());
+}
+
+// A Studio that does not know the argument reads it as a file that
+// does not exist and opens nothing, which is why it comes first.
+TEST(LaunchArgsViewOnly, TheArgumentBeforeThePathOpensItViewOnly)
+{
+    const auto launch = parse_launch_args({"--view-only", "run/design.chiplet"});
+    ASSERT_TRUE(launch.file.has_value());
+    EXPECT_EQ(*launch.file, "run/design.chiplet");
+    EXPECT_TRUE(launch.view_only);
+    EXPECT_TRUE(launch.problem.empty()) << launch.problem;
+}
+
+TEST(LaunchArgsViewOnly, TheArgumentAfterThePathStillOpensItViewOnly)
+{
+    const auto launch = parse_launch_args({"run/design.chiplet", "--view-only"});
+    ASSERT_TRUE(launch.file.has_value());
+    EXPECT_TRUE(launch.view_only);
+}
+
+TEST(LaunchArgsViewOnly, AnUnknownArgumentFirstOpensNoFile)
+{
+    const auto launch = parse_launch_args({"--edit-anyway", "run/design.chiplet"});
+    EXPECT_FALSE(launch.file.has_value());
+    EXPECT_FALSE(launch.view_only);
+    EXPECT_NE(launch.problem.find("--edit-anyway"), std::string::npos) << launch.problem;
+}
+
+TEST(LaunchArgsViewOnly, TheArgumentWithNoPathOpensNoFile)
+{
+    const auto launch = parse_launch_args({"--view-only"});
+    EXPECT_FALSE(launch.file.has_value());
+    EXPECT_FALSE(launch.problem.empty());
+}
+
+// Opening the same file again, or
+// reloading it, does not make it editable.
+TEST(ViewOnlySession, EveryOpenOfAViewOnlySessionIsViewOnly)
+{
+    EXPECT_EQ(openAsFor(OpenAs::Editable, true), OpenAs::ViewOnly);
+    EXPECT_EQ(openAsFor(OpenAs::Editable, false), OpenAs::Editable);
+    EXPECT_EQ(openAsFor(OpenAs::ViewOnly, false), OpenAs::ViewOnly);
+}
+
+TEST(ViewOnlySession, AReloadOfAViewOnlyDesignIsViewOnly)
+{
+    const auto design = fs::path(FIXTURES_DIR) / "minimal.chiplet";
+    ChipletFormat format;
+    auto viewOnly = format.load(design.string(), UnfinishedDesign::OpenReadOnly,
+                                OpenAs::ViewOnly);
+    auto editable = format.load(design.string(), UnfinishedDesign::OpenReadOnly);
+    EXPECT_EQ(openAsFor(OpenAs::Editable, false, &viewOnly->document_persistence()),
+              OpenAs::ViewOnly);
+    EXPECT_EQ(openAsFor(OpenAs::Editable, false, &editable->document_persistence()),
+              OpenAs::Editable);
+}
+
+// The control: passes before the change and after it.
+TEST_F(OpenViewOnly, WithoutTheArgumentTheSameFileIsEditableAndSaves)
+{
+    ChipletFormat format;
+    auto assembly = format.load(design.string(), UnfinishedDesign::OpenReadOnly);
+    EXPECT_FALSE(assembly->document_persistence().view_only());
+    EXPECT_FALSE(assembly->document_persistence().read_only());
+
+    QAction save(nullptr), saveAs(nullptr);
+    QTimer autosave;
+    autosave.start(60000);
+    UnfinishedDesignBanner banner;
+    applyDocumentReadOnly(&assembly->document_persistence(), &banner, &save, &saveAs, &autosave);
+    EXPECT_TRUE(save.isEnabled());
+    EXPECT_TRUE(saveAs.isEnabled());
+    EXPECT_TRUE(autosave.isActive());
+    EXPECT_TRUE(banner.isHidden());
+
+    const fs::path elsewhere = dir / "saved_as.chiplet";
+    format.save(*assembly, elsewhere.string());
+    EXPECT_TRUE(fs::exists(elsewhere));
+
+    const auto launch = parse_launch_args({"run/design.chiplet"});
+    ASSERT_TRUE(launch.file.has_value());
+    EXPECT_EQ(*launch.file, "run/design.chiplet");
+    EXPECT_FALSE(launch.view_only);
+}
+
+// An unfinished design opened view only is both, and the banner
+// names what finishes it.
+TEST_F(OpenViewOnly, AnUnfinishedDesignOpenedViewOnlyIsBothAndTheBannerNamesTheFinalizer)
+{
+    const auto unfinished = fs::path(FIXTURES_DIR) / "intermediate_kicad.chiplet";
+    ChipletFormat format;
+    auto assembly = format.load(unfinished.string(), UnfinishedDesign::OpenReadOnly,
+                                OpenAs::ViewOnly);
+    const auto& document = assembly->document_persistence();
+    EXPECT_TRUE(document.view_only());
+    EXPECT_TRUE(document.read_only());
+    EXPECT_FALSE(document.finalizer().empty());
+
+    UnfinishedDesignBanner banner;
+    banner.showFor(document);
+    EXPECT_FALSE(banner.isHidden());
+    EXPECT_TRUE(banner.text().contains(QString::fromStdString(document.finalizer())))
+        << banner.text().toStdString();
+
+    auto recovered = format.decode_recovery(format.encode_recovery(*assembly));
+    EXPECT_TRUE(recovered->document_persistence().view_only());
+    EXPECT_EQ(recovered->document_persistence().finalizer(), document.finalizer());
+}

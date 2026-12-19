@@ -30,6 +30,7 @@ namespace py = pybind11;
 #include "ui/CrashRecoveryDialog.h"
 #include "core/CommandFactory.h"
 #include "core/CommandJournal.h"
+#include "ui/LaunchArgs.h"
 #include "core/Assembly.h"
 #include "core/LayerStackup.h"
 #include "core/Logger.h"
@@ -152,9 +153,14 @@ int main(int argc, char *argv[])
 
     window.show();
 
-    // Open file passed as command-line argument (e.g., ./chiplet-studio file.chiplet)
-    if (argc > 1 && !openedRecovery) {
-        QString filePath = QString::fromLocal8Bit(argv[1]);
+    // The file the command line names (./chiplet-studio [--view-only] file.chiplet).
+    std::vector<std::string> args;
+    for (int i = 1; i < argc; ++i) args.emplace_back(argv[i]);
+    const chiplet::LaunchArgs launch = chiplet::parse_launch_args(args);
+    if (!launch.problem.empty())
+        qWarning("Chiplet Studio: %s", launch.problem.c_str());
+    if (launch.file && !openedRecovery) {
+        QString filePath = QString::fromLocal8Bit(launch.file->c_str());
         if (QFile::exists(filePath)) {
             // Use a single-shot timer to open after the event loop starts
             QTimer::singleShot(0, &window, [&window, filePath]() {
