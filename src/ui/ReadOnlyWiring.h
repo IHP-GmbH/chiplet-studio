@@ -34,10 +34,13 @@ inline void applyDocumentReadOnly(const DocumentPersistence* document,
     if (readOnly && autosave) autosave->stop();
 }
 
-// How a file is opened.
-inline OpenAs openAsFor(OpenAs asked, bool /*viewOnlySession*/,
-                        const DocumentPersistence* /*reloading*/ = nullptr)
+// How a file is opened. A Studio started with --view-only opens every file view
+// only for as long as it runs, so File > Open on the same path does not make it
+// editable. A reload opens the file as the open document was opened.
+inline OpenAs openAsFor(OpenAs asked, bool viewOnlySession,
+                        const DocumentPersistence* reloading = nullptr)
 {
+    if (viewOnlySession || (reloading && reloading->view_only())) return OpenAs::ViewOnly;
     return asked;
 }
 

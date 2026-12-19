@@ -602,8 +602,9 @@ void MainWindow::onFileNew()
     applyDocumentReadOnly();
 }
 
-void MainWindow::openFile(const QString& path)
+void MainWindow::openFile(const QString& path, OpenAs asked)
 {
+    const OpenAs openAs = openAsFor(asked, m_viewOnlySession);
     if (path.isEmpty() || !QFile::exists(path)) {
         return;
     }
@@ -628,12 +629,12 @@ void MainWindow::openFile(const QString& path)
     connect(m_loadProgress, &QProgressDialog::canceled,
             this, &MainWindow::onLoadCanceled);
 
-    QFuture<LoadResult> future = QtConcurrent::run([path]() -> LoadResult {
+    QFuture<LoadResult> future = QtConcurrent::run([path, openAs]() -> LoadResult {
         LoadResult result;
         try {
             ChipletFormat format;
             result.assembly = format.load(path.toStdString(),
-                                          UnfinishedDesign::OpenReadOnly);
+                                          UnfinishedDesign::OpenReadOnly, openAs);
         } catch (const std::exception& e) {
             result.error = QString::fromStdString(e.what());
         }
@@ -660,7 +661,8 @@ void MainWindow::onFileReload()
         return;
     }
     statusBar()->showMessage("Reloading " + m_currentFilePath, 2000);
-    openFile(m_currentFilePath);
+    openFile(m_currentFilePath, openAsFor(OpenAs::Editable, m_viewOnlySession,
+        m_assembly ? &m_assembly->document_persistence() : nullptr));
 }
 
 void MainWindow::onFileOpen()

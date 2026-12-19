@@ -265,7 +265,7 @@ const std::vector<ChipletFormat::string_type>& ChipletFormat::warnings() const
 }
 
 std::unique_ptr<Assembly> ChipletFormat::load(const string_type& path,
-    UnfinishedDesign unfinished, OpenAs /*openAs*/)
+    UnfinishedDesign unfinished, OpenAs openAs)
 {
     const auto identity = canonical_destination(path);
     const auto text = read_binary(path);
@@ -273,6 +273,7 @@ std::unique_ptr<Assembly> ChipletFormat::load(const string_type& path,
     auto state = assembly->document_persistence();
     state.source_path = std::filesystem::absolute(path).lexically_normal().string();
     state.primary = SaveReceipt{state.m_identity, identity, text};
+    state.m_view_only = openAs == OpenAs::ViewOnly;
     assembly->set_document_persistence(std::move(state));
     return assembly;
 }
@@ -1779,10 +1780,14 @@ std::string ChipletFormat::serialize(const Assembly& assembly, const string_type
 SaveReceipt ChipletFormat::save_snapshot(const Assembly& assembly,
     const string_type& path, const SaveRequest& request)
 {
-    if (assembly.document_persistence().read_only())
+    const auto& document = assembly.document_persistence();
+    if (!document.finalizer().empty())
         throw ChipletFormatException(path + ": this design is not finished and was opened "
             "read-only, so it is not saved. To get the final design, run "
-            + assembly.document_persistence().finalizer() + " and open its result.");
+            + document.finalizer() + " and open its result.");
+    if (document.view_only())
+        throw ChipletFormatException(path + ": this design was opened view only, so it is "
+            "not saved.");
     if (request.expected && request.expected->m_identity != assembly.document_persistence().m_identity)
         throw ChipletFormatException("Refusing a save receipt issued for another document");
     // No mutable model reference enters serialization or admission.
@@ -1883,6 +1888,10 @@ std::string ChipletFormat::encode_recovery(const Assembly& assembly)
         {"source_bytes", recovery_bytes(state.source_bytes)},
         {"primary", recovery_receipt(state.primary)},
         {"autosave", recovery_receipt(state.autosave)}};
+    // Only a view-only document carries the key, so every other checkpoint keeps
+    // its bytes, and a Studio that does not know the key refuses the checkpoint
+    // rather than recovering the design editable.
+    if (state.m_view_only) object.insert("view_only", true);
     const auto bytes = QJsonDocument(object).toJson(QJsonDocument::Compact);
     return std::string(bytes.constData(), static_cast<std::size_t>(bytes.size()));
 }
@@ -1900,7 +1909,10 @@ std::unique_ptr<Assembly> ChipletFormat::decode_recovery(const std::string& payl
     // which QJsonDocument alone would otherwise silently collapse.
     if (document.toJson(QJsonDocument::Compact) != QByteArray(payload.data(), static_cast<int>(payload.size())))
         throw ChipletFormatException("Recovery payload is not the canonical encoded checkpoint");
-    if (object.size() != 6 || object.value("version") != QJsonValue(1)
+    const bool viewOnly = object.contains("view_only");
+    if (viewOnly && object.value("view_only") != QJsonValue(true))
+        throw ChipletFormatException("Recovery payload states view_only other than true");
+    if (object.size() != (viewOnly ? 7 : 6) || object.value("version") != QJsonValue(1)
         || !object.contains("primary") || !object.contains("autosave"))
         throw ChipletFormatException("Unsupported recovery payload version or fields");
     const auto current = recovery_bytes(object.value("current"));
@@ -1959,6 +1971,7 @@ std::unique_ptr<Assembly> ChipletFormat::decode_recovery(const std::string& payl
     // to the edited document, nor edited bytes to a destination baseline.
     // A checkpoint of an unfinished design recovers as one: still read-only.
     state.m_finalizer = currentState.m_finalizer;
+    state.m_view_only = viewOnly;
     assembly->set_document_persistence(std::move(state));
     return assembly;
     } catch (const chiplet_format_io::ChipletFormatError& error) {

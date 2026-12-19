@@ -159,12 +159,15 @@ int main(int argc, char *argv[])
     const chiplet::LaunchArgs launch = chiplet::parse_launch_args(args);
     if (!launch.problem.empty())
         qWarning("Chiplet Studio: %s", launch.problem.c_str());
+    if (launch.view_only) window.setViewOnlySession();
     if (launch.file && !openedRecovery) {
         QString filePath = QString::fromLocal8Bit(launch.file->c_str());
         if (QFile::exists(filePath)) {
             // Use a single-shot timer to open after the event loop starts
-            QTimer::singleShot(0, &window, [&window, filePath]() {
-                window.openFile(filePath);
+            const auto openAs = launch.view_only ? chiplet::OpenAs::ViewOnly
+                                                 : chiplet::OpenAs::Editable;
+            QTimer::singleShot(0, &window, [&window, filePath, openAs]() {
+                window.openFile(filePath, openAs);
             });
         } else {
             // Diagnose instead of silently ignoring the positional path. The

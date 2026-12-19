@@ -61,10 +61,10 @@ struct DocumentPersistence {
     std::vector<PreservedRoot> roots; // Unsupported roots and source flow, in order.
     std::optional<SaveReceipt> primary;
     std::optional<SaveReceipt> autosave;
-    // An unfinished design: the file says the flow wrote it before its last
-    // step (_metadata.finalize_required). It was opened read-only, and every
-    // save of it is refused. Set only by ChipletFormat, from the file.
-    bool read_only() const { return m_finalizer.has_value(); }
+    // Every save of it is refused: it is unfinished, or it was opened view only.
+    // An unfinished design is one the file says the flow wrote before its last
+    // step (_metadata.finalize_required). Set only by ChipletFormat.
+    bool read_only() const { return m_finalizer.has_value() || m_view_only; }
     // The command that finishes it: the file's _metadata.finalizer, or the
     // format's default. Empty for a finished design.
     std::string finalizer() const { return m_finalizer.value_or(std::string()); }
