@@ -37,7 +37,7 @@ void Component::set_unmodelled_type(const string_type& type)
     m_unmodelledType = type;
 }
 
-const Component::string_type& Component::unmodelled_type() const
+const std::optional<Component::string_type>& Component::unmodelled_type() const
 {
     return m_unmodelledType;
 }

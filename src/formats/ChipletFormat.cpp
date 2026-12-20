@@ -68,13 +68,6 @@ const char* ChipletFormatException::what() const noexcept
 }
 
 // Type conversion functions
-// The component types this Studio handles. The format leaves the set open, so
-// a file may name any other; such a design is shown, never written.
-bool is_handled_component_type(const std::string& s)
-{
-    return s == "die" || s == "die_array" || s == "interposer" || s == "substrate";
-}
-
 ComponentType string_to_component_type(const std::string& s)
 {
     if (s == "die") return ComponentType::Die;
@@ -94,6 +87,16 @@ std::string component_type_to_string(ComponentType t)
     }
     return "die";
 }
+
+namespace {
+// A component type this Studio handles: one the two functions above map both
+// ways. The format leaves the set open, so a file may name any other; such a
+// design is shown, never written.
+bool is_handled_component_type(const std::string& s)
+{
+    return component_type_to_string(string_to_component_type(s)) == s;
+}
+} // namespace
 
 // interface_type_from_string / interface_type_to_string are gone. The mapping
 // they held now lives with the value it describes, in core/Interface.h, as one
@@ -371,6 +374,13 @@ std::unique_ptr<Assembly> ChipletFormat::load_buffer(
         if (doc.metadata.finalize_required)
             state.m_finalizer = doc.metadata.finalizer.empty()
                 ? kDefaultFinalizer : doc.metadata.finalizer;
+        // A component of a type this Studio does not handle is drawn as a die
+        // and written back as the file wrote it (below), and the design is
+        // read-only.
+        std::set<std::string> unmodelled;
+        for (const auto& c : doc.components)
+            if (!is_handled_component_type(c.type)) unmodelled.insert(c.type);
+        state.m_unmodelled_types.assign(unmodelled.begin(), unmodelled.end());
         assembly->set_document_persistence(std::move(state));
     }
 
@@ -422,17 +432,10 @@ std::unique_ptr<Assembly> ChipletFormat::load_buffer(
     // files before they cause silent geometry mismatches).
     constexpr double kPositionWarnThreshold_um = 1.0e5;
     std::vector<std::string> missingAnchor;
-    std::set<std::string> unmodelledTypes;
-
     for (const auto& c : doc.components) {
         auto component = std::make_unique<Component>(
             c.id, string_to_component_type(c.type));
-        // Drawn as a die, written back as the file wrote it, and the design
-        // is read-only (below).
-        if (!is_handled_component_type(c.type)) {
-            component->set_unmodelled_type(c.type);
-            unmodelledTypes.insert(c.type);
-        }
+        if (!is_handled_component_type(c.type)) component->set_unmodelled_type(c.type);
 
         if (!c.technology.empty()) component->set_technology(c.technology);
         if (!c.connection.empty()) component->set_connection(c.connection);
@@ -600,11 +603,6 @@ std::unique_ptr<Assembly> ChipletFormat::load_buffer(
         }
 
         assembly->add_component(std::move(component));
-    }
-    if (!unmodelledTypes.empty()) {
-        auto state = assembly->document_persistence();
-        state.m_unmodelled_types.assign(unmodelledTypes.begin(), unmodelledTypes.end());
-        assembly->set_document_persistence(std::move(state));
     }
 
     if (!missingAnchor.empty()) {
@@ -1260,8 +1258,8 @@ std::string ChipletFormat::serialize(const Assembly& assembly, const string_type
         for (const auto& comp : assembly.components()) {
             out << YAML::BeginMap;
             out << YAML::Key << "id" << YAML::Value << qs(comp->id());
-            out << YAML::Key << "type" << YAML::Value << qs(comp->unmodelled_type().empty()
-                ? component_type_to_string(comp->type()) : comp->unmodelled_type());
+            out << YAML::Key << "type" << YAML::Value << qs(comp->unmodelled_type().value_or(
+                component_type_to_string(comp->type())));
 
             // Anchor convention is part of the canonical contract and
             // must always be emitted explicitly so downstream readers
