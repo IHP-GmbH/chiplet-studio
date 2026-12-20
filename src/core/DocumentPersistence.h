@@ -80,9 +80,9 @@ struct DocumentPersistence {
     // The component types the file names that this Studio does not handle,
     // sorted and each once. Nothing clears them. Set only by ChipletFormat.
     const std::vector<std::string>& unmodelled_types() const { return m_unmodelled_types; }
-    // The same, joined with ", " for a message, on one line: a control
-    // character reads as a space, and an empty type as "". Past 200 bytes it
-    // is cut there, never inside a character, and ends "...".
+    // The same, joined with ", " for a message. An ASCII control character
+    // reads as a space and an empty type as "". Past 200 bytes it is cut
+    // there, never inside a character, and ends "...".
     std::string unmodelled_types_listed() const
     {
         constexpr std::size_t kMax = 200;
