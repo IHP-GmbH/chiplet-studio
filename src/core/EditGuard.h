@@ -20,9 +20,14 @@ namespace chiplet {
 // Throws std::runtime_error when the design is read-only.
 inline void require_editable(const Assembly& assembly)
 {
-    if (!assembly.document_persistence().read_only()) return;
+    const auto& document = assembly.document_persistence();
+    if (!document.read_only()) return;
     const std::string prefix = assembly.name().empty() ? std::string() : assembly.name() + ": ";
-    throw std::runtime_error(prefix + "this design is read-only, so it is not edited.");
+    if (!document.finalizer().empty())
+        throw std::runtime_error(prefix + "this design is not finished and was opened "
+            "read-only, so it cannot be edited. To get the final design, run "
+            + document.finalizer() + " and open its result.");
+    throw std::runtime_error(prefix + "this design was opened view only, so it cannot be edited.");
 }
 
 } // namespace chiplet
