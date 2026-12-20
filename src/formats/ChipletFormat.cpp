@@ -68,6 +68,13 @@ const char* ChipletFormatException::what() const noexcept
 }
 
 // Type conversion functions
+// The component types this Studio handles. The format leaves the set open, so
+// a file may name any other; such a design is shown, never written.
+bool is_handled_component_type(const std::string& s)
+{
+    return s == "die" || s == "die_array" || s == "interposer" || s == "substrate";
+}
+
 ComponentType string_to_component_type(const std::string& s)
 {
     if (s == "die") return ComponentType::Die;
@@ -415,10 +422,17 @@ std::unique_ptr<Assembly> ChipletFormat::load_buffer(
     // files before they cause silent geometry mismatches).
     constexpr double kPositionWarnThreshold_um = 1.0e5;
     std::vector<std::string> missingAnchor;
+    std::set<std::string> unmodelledTypes;
 
     for (const auto& c : doc.components) {
         auto component = std::make_unique<Component>(
             c.id, string_to_component_type(c.type));
+        // Drawn as a die, written back as the file wrote it, and the design
+        // is read-only (below).
+        if (!is_handled_component_type(c.type)) {
+            component->set_unmodelled_type(c.type);
+            unmodelledTypes.insert(c.type);
+        }
 
         if (!c.technology.empty()) component->set_technology(c.technology);
         if (!c.connection.empty()) component->set_connection(c.connection);
@@ -586,6 +600,11 @@ std::unique_ptr<Assembly> ChipletFormat::load_buffer(
         }
 
         assembly->add_component(std::move(component));
+    }
+    if (!unmodelledTypes.empty()) {
+        auto state = assembly->document_persistence();
+        state.m_unmodelled_types.assign(unmodelledTypes.begin(), unmodelledTypes.end());
+        assembly->set_document_persistence(std::move(state));
     }
 
     if (!missingAnchor.empty()) {
@@ -1241,7 +1260,8 @@ std::string ChipletFormat::serialize(const Assembly& assembly, const string_type
         for (const auto& comp : assembly.components()) {
             out << YAML::BeginMap;
             out << YAML::Key << "id" << YAML::Value << qs(comp->id());
-            out << YAML::Key << "type" << YAML::Value << qs(component_type_to_string(comp->type()));
+            out << YAML::Key << "type" << YAML::Value << qs(comp->unmodelled_type().empty()
+                ? component_type_to_string(comp->type()) : comp->unmodelled_type());
 
             // Anchor convention is part of the canonical contract and
             // must always be emitted explicitly so downstream readers
@@ -1785,6 +1805,10 @@ SaveReceipt ChipletFormat::save_snapshot(const Assembly& assembly,
         throw ChipletFormatException(path + ": this design is not finished and was opened "
             "read-only, so it is not saved. To get the final design, run "
             + document.finalizer() + " and open its result.");
+    if (!document.unmodelled_types().empty())
+        throw ChipletFormatException(path + ": this design has components of a type this "
+            "version of Studio does not handle (" + document.unmodelled_types_listed()
+            + "), so it is not saved.");
     if (document.view_only())
         throw ChipletFormatException(path + ": this design was opened view only, so it is "
             "not saved.");
@@ -1978,6 +2002,7 @@ std::unique_ptr<Assembly> ChipletFormat::decode_recovery(const std::string& payl
     // to the edited document, nor edited bytes to a destination baseline.
     // A checkpoint of an unfinished design recovers as one: still read-only.
     state.m_finalizer = currentState.m_finalizer;
+    state.m_unmodelled_types = currentState.m_unmodelled_types;
     state.m_view_only = viewOnly;
     assembly->set_document_persistence(std::move(state));
     return assembly;

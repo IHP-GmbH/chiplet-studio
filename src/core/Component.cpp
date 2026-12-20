@@ -32,6 +32,16 @@ ComponentType Component::type() const
     return m_type;
 }
 
+void Component::set_unmodelled_type(const string_type& type)
+{
+    m_unmodelledType = type;
+}
+
+const Component::string_type& Component::unmodelled_type() const
+{
+    return m_unmodelledType;
+}
+
 void Component::set_name(const string_type& name)
 {
     m_name = name;

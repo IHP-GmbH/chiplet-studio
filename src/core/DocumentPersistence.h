@@ -61,11 +61,15 @@ struct DocumentPersistence {
     std::vector<PreservedRoot> roots; // Unsupported roots and source flow, in order.
     std::optional<SaveReceipt> primary;
     std::optional<SaveReceipt> autosave;
-    // A read-only design is unfinished or view only. Every save of it is
-    // refused, and so is every edit through the Python bindings' handles.
-    // An unfinished design is one the file says the flow wrote before its last
-    // step (_metadata.finalize_required). Set only by ChipletFormat.
-    bool read_only() const { return m_finalizer.has_value() || m_view_only; }
+    // A read-only design is unfinished, has components of a type this Studio
+    // does not handle, or is view only. Every save of it is refused, and so is
+    // every edit through the Python bindings' handles. An unfinished design is
+    // one the file says the flow wrote before its last step
+    // (_metadata.finalize_required). Set only by ChipletFormat.
+    bool read_only() const
+    {
+        return m_finalizer.has_value() || !m_unmodelled_types.empty() || m_view_only;
+    }
     // The command that finishes it: the file's _metadata.finalizer, or the
     // format's default. Empty for a finished design.
     std::string finalizer() const { return m_finalizer.value_or(std::string()); }
@@ -74,8 +78,21 @@ struct DocumentPersistence {
     // clears it. Set only by ChipletFormat.
     bool view_only() const { return m_view_only; }
     // The component types the file names that this Studio does not handle,
-    // sorted and each once. Not set yet.
+    // sorted and each once. Nothing clears them. Set only by ChipletFormat.
     const std::vector<std::string>& unmodelled_types() const { return m_unmodelled_types; }
+    // The same, joined with ", " for a message. Past 200 characters it is cut
+    // there and ends "...", as the banner cuts the finalizer.
+    std::string unmodelled_types_listed() const
+    {
+        constexpr std::size_t kMax = 200;
+        std::string listed;
+        for (const auto& type : m_unmodelled_types)
+            listed += (listed.empty() ? "" : ", ") + type;
+        if (listed.size() <= kMax) return listed;
+        std::size_t cut = kMax;
+        while (cut > 0 && (static_cast<unsigned char>(listed[cut]) & 0xC0) == 0x80) --cut;
+        return listed.substr(0, cut) + "...";
+    }
 private:
     friend class ChipletFormat;
     std::optional<std::string> m_finalizer;

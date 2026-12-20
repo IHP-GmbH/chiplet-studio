@@ -27,6 +27,9 @@ public:
 
     // The banner's words for a design that `finalizer` finishes.
     static QString textFor(const QString& finalizer);
+    // The banner's words for a design with components of the `types` this
+    // Studio does not handle.
+    static QString unmodelledTypesText(const QString& types);
     // The banner's words for a finished design opened view only.
     static QString viewOnlyText();
 };

@@ -123,6 +123,11 @@ public:
     // Getters - identity
     const string_type& id() const;
     ComponentType type() const;
+    // The type as the file wrote it, when it is one this Studio does not
+    // handle; empty otherwise. type() is then Die, for drawing only, and the
+    // writer writes this string back.
+    void set_unmodelled_type(const string_type& type);
+    const string_type& unmodelled_type() const;
 
     // Getters/Setters - display name (user-editable, defaults to id)
     void set_name(const string_type& name);
@@ -215,6 +220,7 @@ private:
     string_type m_id;
     string_type m_name;  // User-editable display name, defaults to id
     ComponentType m_type;
+    string_type m_unmodelledType;
     string_type m_technology;
     string_type m_connection;
     string_type m_layoutPath;

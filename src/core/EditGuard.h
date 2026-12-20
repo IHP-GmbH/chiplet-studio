@@ -3,8 +3,9 @@
 /*
  * EditGuard.h - A read-only design is not edited
  *
- * A design whose DocumentPersistence::read_only() holds (unfinished, or
- * opened view only) is not edited, only looked at. The Python bindings'
+ * A design whose DocumentPersistence::read_only() holds (unfinished, with
+ * components of a type this Studio does not handle, or opened view only) is
+ * not edited, only looked at. The Python bindings'
  * handles call this before each change to the design.
  */
 #ifndef CHIPLET_CORE_EDITGUARD_H
@@ -27,6 +28,10 @@ inline void require_editable(const Assembly& assembly)
         throw std::runtime_error(prefix + "this design is not finished and was opened "
             "read-only, so it cannot be edited. To get the final design, run "
             + document.finalizer() + " and open its result.");
+    if (!document.unmodelled_types().empty())
+        throw std::runtime_error(prefix + "this design has components of a type this version "
+            "of Studio does not handle (" + document.unmodelled_types_listed()
+            + "), so it cannot be edited.");
     throw std::runtime_error(prefix + "this design was opened view only, so it cannot be edited.");
 }
 
