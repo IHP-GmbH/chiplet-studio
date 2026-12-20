@@ -61,15 +61,17 @@ struct DocumentPersistence {
     std::vector<PreservedRoot> roots; // Unsupported roots and source flow, in order.
     std::optional<SaveReceipt> primary;
     std::optional<SaveReceipt> autosave;
-    // Every save of it is refused: it is unfinished, or it was opened view only.
+    // Every save and every edit of it is refused: it is unfinished, or it is
+    // view only.
     // An unfinished design is one the file says the flow wrote before its last
     // step (_metadata.finalize_required). Set only by ChipletFormat.
     bool read_only() const { return m_finalizer.has_value() || m_view_only; }
     // The command that finishes it: the file's _metadata.finalizer, or the
     // format's default. Empty for a finished design.
     std::string finalizer() const { return m_finalizer.value_or(std::string()); }
-    // The caller opened it view only (ChipletFormat::load with OpenAs::ViewOnly,
-    // from Studio's --view-only argument). Set only by ChipletFormat.
+    // It is view only: loaded with OpenAs::ViewOnly, or made so by
+    // ChipletFormat::make_view_only (Studio's --view-only argument). Nothing
+    // clears it. Set only by ChipletFormat.
     bool view_only() const { return m_view_only; }
 private:
     friend class ChipletFormat;

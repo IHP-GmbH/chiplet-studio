@@ -145,9 +145,9 @@ int main(int argc, char *argv[])
 
     chiplet::MainWindow window;
 
-    // The file the command line names (./chiplet-studio [--view-only] file.chiplet).
-    // Read before a recovery is installed, so a recovery in a view-only Studio
-    // is view only too.
+    // The command line (./chiplet-studio [--view-only] file.chiplet): the file
+    // to open, and whether the Studio is view only. Read before a recovery is
+    // installed, so a recovery in a view-only Studio is view only too.
     std::vector<std::string> args;
     for (int i = 1; i < argc; ++i) args.emplace_back(argv[i]);
     const chiplet::LaunchArgs launch = chiplet::parse_launch_args(args);

@@ -139,14 +139,15 @@ public:
     // authorized without a matching expected baseline, unless the path is new.
     [[nodiscard]] SaveReceipt save_snapshot(const Assembly& assembly,
         const string_type& path, const SaveRequest& request);
+    // Makes the design view only, as a load with OpenAs::ViewOnly does. Studio
+    // uses it for a recovery installed in a Studio started with --view-only,
+    // whatever the checkpoint says.
+    static void make_view_only(Assembly& assembly);
+
     // Complete current-state checkpoint plus ORIGINAL source and independent
     // I/O receipts. Does not restore undo history or rebase relative assets.
     // Checkpoint storage is trusted local recovery input: canonical encoding
     // and semantic concordance are not cryptographic payload authentication.
-    // A recovery installed in a Studio started with --view-only is view only
-    // too, whatever the checkpoint says. Nothing makes a design editable again.
-    static void make_view_only(Assembly& assembly);
-
     std::string encode_recovery(const Assembly& assembly);
     std::unique_ptr<Assembly> decode_recovery(const std::string& payload);
 

@@ -253,9 +253,9 @@ TEST_F(OpenViewOnly, AnUnfinishedDesignOpenedViewOnlyIsBothAndTheBannerNamesTheF
     EXPECT_EQ(recovered->document_persistence().finalizer(), document.finalizer());
 }
 
-// A checkpoint of an editable design, picked from the recovery dialog in a
-// Studio started with --view-only (at start or from File > Recovery), comes
-// up view only, as every open in that Studio does.
+// A checkpoint of an editable design, adopted by a Studio started with
+// --view-only (the step every recovery goes through, at start or from
+// File > Recovery), is view only, as every open in that Studio is.
 TEST_F(OpenViewOnly, ARecoveryPickedInAViewOnlySessionIsViewOnly)
 {
     ChipletFormat format;
