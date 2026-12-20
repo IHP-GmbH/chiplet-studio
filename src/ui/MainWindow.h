@@ -16,6 +16,7 @@
 #include "core/Assembly.h"
 #include "core/CommandProcessor.h"
 #include "core/RecoveryCheckpoint.h"
+#include "formats/ChipletFormat.h"
 
 class QToolBar;
 class QAction;
@@ -64,7 +65,11 @@ public:
     /**
      * Open a .chiplet file programmatically (for CLI argument support).
      */
-    void openFile(const QString& path);
+    void openFile(const QString& path, OpenAs openAs = OpenAs::Editable);
+    // Started with --view-only: every design this window opens, reloads or
+    // recovers is view only. A new design (File > New) is not: it is made here,
+    // not derived from a source file by a run.
+    void setViewOnlySession() { m_viewOnlySession = true; }
 
 signals:
     /**
@@ -141,6 +146,7 @@ private:
     UnfinishedDesignBanner* m_unfinishedBanner = nullptr;
     QAction* m_saveAction = nullptr;
     QAction* m_saveAsAction = nullptr;
+    bool m_viewOnlySession = false;
     void refreshViewingNotes();
     // View > Show Fill: one switch for fill in both views, off at every open.
     QAction* m_showFillAction = nullptr;

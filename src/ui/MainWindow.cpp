@@ -18,6 +18,7 @@
 #include "ExportPngDialog.h"
 #include "ViewingNotesBar.h"
 #include "UnfinishedDesignBanner.h"
+#include "ReadOnlyWiring.h"
 #include "ShortcutPolicy.h"
 #include "DockWidthPolicy.h"
 #include "PanelWiring.h"
@@ -601,8 +602,9 @@ void MainWindow::onFileNew()
     applyDocumentReadOnly();
 }
 
-void MainWindow::openFile(const QString& path)
+void MainWindow::openFile(const QString& path, OpenAs asked)
 {
+    const OpenAs openAs = openAsFor(asked, m_viewOnlySession);
     if (path.isEmpty() || !QFile::exists(path)) {
         return;
     }
@@ -627,12 +629,12 @@ void MainWindow::openFile(const QString& path)
     connect(m_loadProgress, &QProgressDialog::canceled,
             this, &MainWindow::onLoadCanceled);
 
-    QFuture<LoadResult> future = QtConcurrent::run([path]() -> LoadResult {
+    QFuture<LoadResult> future = QtConcurrent::run([path, openAs]() -> LoadResult {
         LoadResult result;
         try {
             ChipletFormat format;
             result.assembly = format.load(path.toStdString(),
-                                          UnfinishedDesign::OpenReadOnly);
+                                          UnfinishedDesign::OpenReadOnly, openAs);
         } catch (const std::exception& e) {
             result.error = QString::fromStdString(e.what());
         }
@@ -659,7 +661,8 @@ void MainWindow::onFileReload()
         return;
     }
     statusBar()->showMessage("Reloading " + m_currentFilePath, 2000);
-    openFile(m_currentFilePath);
+    openFile(m_currentFilePath, openAsFor(OpenAs::Editable, m_viewOnlySession,
+        m_assembly ? &m_assembly->document_persistence() : nullptr));
 }
 
 void MainWindow::onFileOpen()
@@ -1339,6 +1342,7 @@ void MainWindow::setRecoveredAssembly(std::unique_ptr<Assembly> assembly)
     const auto installation = qScopeGuard([this] { m_installingAssembly = false; });
     if (!detachAssemblyFromViews()) return;
     m_assembly = std::move(assembly);
+    adoptInSession(*m_assembly, m_viewOnlySession);
     // The recovered content and the authorized on-disk baseline are distinct.
     // Reuse the recorded pathname, but the format still checks its exact bytes
     // before replacing it. New documents without a receipt require Save As.
@@ -1770,14 +1774,9 @@ void MainWindow::setupAutoSave()
 
 void MainWindow::applyDocumentReadOnly()
 {
-    const bool readOnly = m_assembly && m_assembly->document_persistence().read_only();
-    if (m_unfinishedBanner) {
-        if (m_assembly) m_unfinishedBanner->showFor(m_assembly->document_persistence());
-        else m_unfinishedBanner->hide();
-    }
-    if (m_saveAction) m_saveAction->setEnabled(!readOnly);
-    if (m_saveAsAction) m_saveAsAction->setEnabled(!readOnly);
-    if (readOnly && m_autoSaveTimer) m_autoSaveTimer->stop();
+    chiplet::applyDocumentReadOnly(m_assembly ? &m_assembly->document_persistence() : nullptr,
+                                   m_unfinishedBanner, m_saveAction, m_saveAsAction,
+                                   m_autoSaveTimer);
 }
 
 void MainWindow::onAutoSave()

@@ -17,6 +17,7 @@
 #include <pybind11/operators.h>
 
 #include "core/Assembly.h"
+#include "core/EditGuard.h"
 #include "core/Component.h"
 #include "core/Technology.h"
 #include "core/Interface.h"
@@ -65,6 +66,8 @@ struct AssemblyHandle {
             "Assembly is no longer valid (it was closed or replaced)");
     }
     Assembly& ref() const { return *get(); }
+    // For a change: refused when the design is read-only.
+    Assembly& edit() const { require_editable(ref()); return ref(); }
 };
 
 struct ComponentHandle {
@@ -84,6 +87,8 @@ struct ComponentHandle {
         }
         return *c;
     }
+    // For a change: refused when the design is read-only.
+    Component& edit() const { require_editable(*assembly()); return ref(); }
 };
 
 ComponentHandle makeComponentHandle(const AssemblyHandle& a, const std::string& id) {
@@ -222,7 +227,7 @@ PYBIND11_MODULE(chiplet_studio, m) {
         .def_property_readonly("id", [](const ComponentHandle& h) { return h.ref().id(); })
         .def_property("name",
             [](const ComponentHandle& h) { return h.ref().name(); },
-            [](ComponentHandle& h, const std::string& name) { h.ref().set_name(name); })
+            [](ComponentHandle& h, const std::string& name) { h.edit().set_name(name); })
         .def_property_readonly("type", [](const ComponentHandle& h) { return h.ref().type(); })
         .def_property_readonly("technology", [](const ComponentHandle& h) { return h.ref().technology(); })
         .def_property_readonly("layout_path", [](const ComponentHandle& h) { return h.ref().layout_path(); })
@@ -243,11 +248,11 @@ PYBIND11_MODULE(chiplet_studio, m) {
         .def("metadata", [](const ComponentHandle& h, const std::string& key) { return h.ref().metadata(key); },
              py::arg("key"))
         .def("set_metadata", [](ComponentHandle& h, const std::string& key, const std::string& value) {
-            h.ref().set_metadata(key, value);
+            h.edit().set_metadata(key, value);
         }, py::arg("key"), py::arg("value"))
         // Move method - direct modification (for standalone Python module)
         .def("move", [](ComponentHandle& h, double dx, double dy, double dz) {
-            Component& c = h.ref();
+            Component& c = h.edit();
             Position3D pos = c.position();
             pos.x += dx;
             pos.y += dy;
@@ -260,11 +265,11 @@ PYBIND11_MODULE(chiplet_studio, m) {
             pos.x = x;
             pos.y = y;
             pos.z = z;
-            h.ref().set_position(pos);
+            h.edit().set_position(pos);
         }, py::arg("x"), py::arg("y"), py::arg("z"),
            "Set absolute position")
         .def("set_technology", [](ComponentHandle& h, const std::string& techId) {
-            h.ref().set_technology(techId);
+            h.edit().set_technology(techId);
         }, py::arg("tech_id"),
              "Set the technology ID for this component")
         .def("__repr__", [](const ComponentHandle& h) {
@@ -300,13 +305,13 @@ PYBIND11_MODULE(chiplet_studio, m) {
         }))
         .def_property("name",
             [](const AssemblyHandle& h) { return h.ref().name(); },
-            [](AssemblyHandle& h, const std::string& name) { h.ref().set_name(name); })
+            [](AssemblyHandle& h, const std::string& name) { h.edit().set_name(name); })
         .def_property("description",
             [](const AssemblyHandle& h) { return h.ref().description(); },
-            [](AssemblyHandle& h, const std::string& desc) { h.ref().set_description(desc); })
+            [](AssemblyHandle& h, const std::string& desc) { h.edit().set_description(desc); })
         .def_property("author",
             [](const AssemblyHandle& h) { return h.ref().author(); },
-            [](AssemblyHandle& h, const std::string& author) { h.ref().set_author(author); })
+            [](AssemblyHandle& h, const std::string& author) { h.edit().set_author(author); })
         .def_property_readonly("units", [](const AssemblyHandle& h) { return h.ref().units(); })
         // Component access
         .def("component", [](const AssemblyHandle& h, const std::string& id) -> py::object {
@@ -375,13 +380,13 @@ PYBIND11_MODULE(chiplet_studio, m) {
             dims.thickness = thickness;
             comp->set_dimensions(dims);
 
-            h.ref().add_component(std::move(comp));
+            h.edit().add_component(std::move(comp));
             return makeComponentHandle(h, id);
         }, py::arg("id"), py::arg("type"), py::arg("width") = 1000.0,
            py::arg("height") = 1000.0, py::arg("thickness") = 100.0,
            "Create a new component and add it to the assembly")
         .def("remove_component", [](AssemblyHandle& h, const std::string& id) {
-            return h.ref().remove_component(id);
+            return h.edit().remove_component(id);
         }, py::arg("id"), "Remove a component by ID")
         // Validation
         .def("is_valid", [](const AssemblyHandle& h) { return h.ref().is_valid(); })

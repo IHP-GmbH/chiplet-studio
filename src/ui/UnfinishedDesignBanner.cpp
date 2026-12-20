@@ -25,11 +25,24 @@ QString UnfinishedDesignBanner::textFor(const QString& finalizer)
         .arg(finalizer);
 }
 
+QString UnfinishedDesignBanner::viewOnlyText()
+{
+    return tr("This design was made by a run from its source file, and is opened view only; "
+              "editing and saving are off. To change the design, change its source file and "
+              "run again.");
+}
+
 void UnfinishedDesignBanner::showFor(const DocumentPersistence& document)
 {
     if (!document.read_only()) {
         clear();
         hide();
+        return;
+    }
+    // Unfinished says more than view only: it names what finishes the design.
+    if (document.finalizer().empty()) {
+        setText(viewOnlyText());
+        show();
         return;
     }
     // The command comes from the file: one line, and not so long that the

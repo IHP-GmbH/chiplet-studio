@@ -27,6 +27,8 @@ public:
 
     // The banner's words for a design that `finalizer` finishes.
     static QString textFor(const QString& finalizer);
+    // The banner's words for a finished design opened view only.
+    static QString viewOnlyText();
 };
 
 } // namespace chiplet
