@@ -73,10 +73,14 @@ struct DocumentPersistence {
     // ChipletFormat::make_view_only (Studio's --view-only argument). Nothing
     // clears it. Set only by ChipletFormat.
     bool view_only() const { return m_view_only; }
+    // The component types the file names that this Studio does not handle,
+    // sorted and each once. Not set yet.
+    const std::vector<std::string>& unmodelled_types() const { return m_unmodelled_types; }
 private:
     friend class ChipletFormat;
     std::optional<std::string> m_finalizer;
     bool m_view_only = false;
+    std::vector<std::string> m_unmodelled_types;
     // Process-local document capability, not serialized or a cryptographic key.
     std::shared_ptr<const int> m_identity = std::make_shared<const int>(0);
 };

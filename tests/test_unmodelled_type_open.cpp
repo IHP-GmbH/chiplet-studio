@@ -1,0 +1,293 @@
+// SPDX-FileCopyrightText: 2026 IHP GmbH
+// SPDX-License-Identifier: GPL-3.0-or-later
+/*
+ * A design whose components include a type this Studio does not handle (a
+ * device on the carrier, for one) opens read-only, however it is opened:
+ * Save and Save As are off, it does not auto-save, every save and every edit
+ * of it is refused, and it stays read-only through a recovery checkpoint. The
+ * type is kept as the file wrote it, so nothing ever writes it as a die. A
+ * design of the types Studio handles is editable as before.
+ */
+
+#include <gtest/gtest.h>
+
+#include "core/Assembly.h"
+#include "core/DocumentPersistence.h"
+#include "core/EditGuard.h"
+#include "formats/ChipletFormat.h"
+#include "ui/ReadOnlyWiring.h"
+#include "ui/UnfinishedDesignBanner.h"
+
+#include <QAction>
+#include <QByteArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTimer>
+
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace chiplet;
+namespace fs = std::filesystem;
+
+namespace {
+
+std::string readFile(const fs::path& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+void writeFile(const fs::path& path, const std::string& text)
+{
+    std::ofstream out(path, std::ios::binary);
+    out << text;
+}
+
+std::size_t filesIn(const fs::path& dir)
+{
+    return static_cast<std::size_t>(
+        std::distance(fs::directory_iterator(dir), fs::directory_iterator()));
+}
+
+// The YAML block of one component in a written design, from its id line to
+// the next one.
+std::string componentBlock(const std::string& text, const std::string& id)
+{
+    const auto start = text.find("id: \"" + id + "\"");
+    if (start == std::string::npos) return {};
+    const auto end = text.find("- id:", start);
+    return text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+}
+
+template <typename F>
+std::string refusalOf(F&& action)
+{
+    try {
+        action();
+    } catch (const std::exception& e) {
+        return e.what();
+    }
+    return {};
+}
+
+const std::vector<std::string> kUnhandled = {"carrier_macro", "quantum_widget"};
+
+// A fresh directory per test holding a copy of the design.
+class OpenUnmodelledType : public ::testing::Test {
+protected:
+    void SetUp() override
+    {
+        const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
+        dir = fs::temp_directory_path() / ("chiplet-unmodelled-" + std::string(info->name()));
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        design = dir / "design.chiplet";
+        fs::copy_file(fs::path(FIXTURES_DIR) / "unmodelled_component_type.chiplet", design);
+    }
+    void TearDown() override { fs::remove_all(dir); }
+
+    fs::path dir;
+    fs::path design;
+};
+
+} // namespace
+
+// Opened plainly, without --view-only, and what MainWindow turns off for it.
+TEST_F(OpenUnmodelledType, OpensReadOnlyWithSaveSaveAsAndAutosaveOff)
+{
+    ChipletFormat format;
+    auto assembly = format.load(design.string());
+    ASSERT_NE(assembly, nullptr);
+    EXPECT_EQ(assembly->components().size(), 4u);  // the file was read
+    const auto& document = assembly->document_persistence();
+    EXPECT_EQ(document.unmodelled_types(), kUnhandled);
+    EXPECT_TRUE(document.read_only());
+    EXPECT_FALSE(document.view_only());
+    EXPECT_TRUE(document.finalizer().empty());
+
+    QAction save(nullptr), saveAs(nullptr);
+    QTimer autosave;
+    autosave.start(60000);
+    UnfinishedDesignBanner banner;
+    applyDocumentReadOnly(&document, &banner, &save, &saveAs, &autosave);
+    EXPECT_FALSE(save.isEnabled());
+    EXPECT_FALSE(saveAs.isEnabled());
+    EXPECT_FALSE(autosave.isActive());
+    EXPECT_FALSE(banner.isHidden());
+}
+
+TEST_F(OpenUnmodelledType, EverySaveIsRefusedAndNoFileIsWritten)
+{
+    const std::string before = readFile(design);
+    ChipletFormat format;
+    auto assembly = format.load(design.string());
+    const fs::path elsewhere = dir / "saved_as.chiplet";
+
+    const auto expectRefused = [&](auto&& save, const char* what) {
+        try {
+            save();
+            ADD_FAILURE() << what << " was not refused";
+        } catch (const ChipletFormatException&) {
+        }
+    };
+    expectRefused([&] { format.save(*assembly, design.string()); }, "Save");
+    expectRefused([&] { format.save(*assembly, elsewhere.string()); }, "Save As");
+    expectRefused([&] { format.save(*assembly, (dir / "design.autosave.x.chiplet").string(),
+                                    SavePurpose::Autosave); }, "Autosave");
+    const Assembly& constAssembly = *assembly;
+    expectRefused([&] { (void)format.save(constAssembly, elsewhere.string()); }, "const save");
+
+    EXPECT_EQ(readFile(design), before);
+    EXPECT_EQ(filesIn(dir), 1u) << "a save or a sidecar wrote a file";
+}
+
+// A recovery checkpoint holds the design as Studio's writer writes it, so
+// that writer must keep the type.
+TEST_F(OpenUnmodelledType, ItsTypesAreNeverWrittenAsDie)
+{
+    ChipletFormat format;
+    auto assembly = format.load(design.string());
+    const std::string checkpoint = format.encode_recovery(*assembly);
+    const auto object = QJsonDocument::fromJson(
+        QByteArray(checkpoint.data(), static_cast<int>(checkpoint.size()))).object();
+    const QByteArray current = QByteArray::fromBase64(object.value("current").toString().toLatin1());
+    const std::string written(current.constData(), static_cast<std::size_t>(current.size()));
+    ASSERT_FALSE(written.empty());
+    for (const auto& [id, type] : std::vector<std::pair<std::string, std::string>>{
+             {"C1", "carrier_macro"}, {"Q1", "quantum_widget"}}) {
+        const auto block = componentBlock(written, id);
+        ASSERT_FALSE(block.empty()) << id << " not in\n" << written;
+        EXPECT_NE(block.find("type: \"" + type + "\""), std::string::npos) << block;
+        EXPECT_EQ(block.find("type: \"die\""), std::string::npos) << block;
+    }
+}
+
+TEST_F(OpenUnmodelledType, ARecoveryCheckpointOfItRecoversReadOnly)
+{
+    ChipletFormat format;
+    auto assembly = format.load(design.string());
+    auto recovered = format.decode_recovery(format.encode_recovery(*assembly));
+    ASSERT_NE(recovered, nullptr);
+    adoptInSession(*recovered, false);
+    EXPECT_EQ(recovered->document_persistence().unmodelled_types(), kUnhandled);
+    EXPECT_TRUE(recovered->document_persistence().read_only());
+    EXPECT_FALSE(recovered->document_persistence().view_only());
+}
+
+TEST_F(OpenUnmodelledType, ItRefusesEveryEdit)
+{
+    ChipletFormat format;
+    auto assembly = format.load(design.string());
+    EXPECT_THROW(require_editable(*assembly), std::runtime_error);
+}
+
+// It is shown, not refused: even a caller that refuses an unfinished design,
+// as the Python load_assembly does, opens it read-only.
+TEST_F(OpenUnmodelledType, ItOpensWhereAnUnfinishedDesignIsRefused)
+{
+    ChipletFormat format;
+    std::unique_ptr<Assembly> assembly;
+    ASSERT_NO_THROW(assembly = format.load(design.string(), UnfinishedDesign::Refuse));
+    EXPECT_TRUE(assembly->document_persistence().read_only());
+}
+
+// The control: a design of the types Studio handles is editable and saves.
+TEST_F(OpenUnmodelledType, ADesignOfHandledTypesIsEditableAndSaves)
+{
+    const fs::path handled = dir / "handled.chiplet";
+    fs::copy_file(fs::path(FIXTURES_DIR) / "flip_chip_render_mode.chiplet", handled);
+    ChipletFormat format;
+    auto assembly = format.load(handled.string());
+    EXPECT_TRUE(assembly->document_persistence().unmodelled_types().empty());
+    EXPECT_FALSE(assembly->document_persistence().read_only());
+    EXPECT_NO_THROW(require_editable(*assembly));
+    EXPECT_NO_THROW((void)format.save(*assembly, handled.string()));
+    EXPECT_NE(componentBlock(readFile(handled), "interposer").find("type: \"interposer\""),
+              std::string::npos);
+}
+
+// The guard is the format's open-set rule, not a list of names: no source
+// file names the carrier's type.
+TEST(UnmodelledTypeGuard, TheCodeNamesNoType)
+{
+    const fs::path src = fs::path(CONFIGS_DIR).parent_path() / "src";
+    ASSERT_TRUE(fs::is_directory(src)) << src;
+    std::vector<std::string> naming;
+    for (const auto& entry : fs::recursive_directory_iterator(src)) {
+        if (!entry.is_regular_file()) continue;
+        const auto ext = entry.path().extension();
+        if (ext != ".cpp" && ext != ".h") continue;
+        if (readFile(entry.path()).find("carrier_macro") != std::string::npos)
+            naming.push_back(entry.path().string());
+    }
+    std::string listed;
+    for (const auto& path : naming) listed += path + "\n";
+    EXPECT_TRUE(naming.empty()) << listed;
+}
+
+// The words a person reads, with the types listed in order.
+TEST_F(OpenUnmodelledType, TheRefusalsAndTheBannerSayWhy)
+{
+    ChipletFormat format;
+    auto assembly = format.load(design.string());
+    const std::string types = "carrier_macro, quantum_widget";
+
+    EXPECT_EQ(refusalOf([&] { format.save(*assembly, design.string()); }),
+              design.string() + ": this design has components of a type this version of "
+              "Studio does not handle (" + types + "), so it is not saved.");
+    EXPECT_EQ(refusalOf([&] { require_editable(*assembly); }),
+              "Unmodelled Component Types: this design has components of a type this "
+              "version of Studio does not handle (" + types + "), so it cannot be edited.");
+
+    UnfinishedDesignBanner banner;
+    banner.showFor(assembly->document_persistence());
+    EXPECT_EQ(banner.text().toStdString(),
+              "This design has components of a type this version of Studio does not handle ("
+              + types + "); they are drawn as dies. It is opened read-only; editing and "
+              "saving are off, so a save cannot change them.");
+}
+
+// A long list is cut at 200 characters, as the banner cuts the finalizer.
+TEST_F(OpenUnmodelledType, ALongListOfTypesIsCutAt200Characters)
+{
+    const std::string longType(250, 't');
+    std::string text = readFile(design);
+    const std::string from = "type: carrier_macro";
+    text.replace(text.find(from), from.size(), "type: " + longType);
+    writeFile(design, text);
+    ChipletFormat format;
+    auto assembly = format.load(design.string());
+    const std::string listed = ("quantum_widget, " + longType).substr(0, 200) + "...";
+    EXPECT_NE(refusalOf([&] { require_editable(*assembly); }).find("(" + listed + ")"),
+              std::string::npos);
+}
+
+// Unfinished comes first, then the unhandled type, then view only.
+TEST_F(OpenUnmodelledType, TheReasonsAreToldUnfinishedThenTypeThenViewOnly)
+{
+    ChipletFormat format;
+    auto viewOnly = format.load(design.string(), UnfinishedDesign::OpenReadOnly,
+                                OpenAs::ViewOnly);
+    EXPECT_NE(refusalOf([&] { require_editable(*viewOnly); }).find("does not handle"),
+              std::string::npos);
+
+    std::string text = readFile(design);
+    const std::string anchor = "assembly:";
+    text.insert(text.find(anchor), "_metadata:\n  finalize_required: true\n"
+                                   "  finalizer: finish-it --now\n\n");
+    const fs::path unfinishedPath = dir / "unfinished.chiplet";
+    writeFile(unfinishedPath, text);
+    auto unfinished = format.load(unfinishedPath.string(), UnfinishedDesign::OpenReadOnly);
+    EXPECT_NE(refusalOf([&] { require_editable(*unfinished); }).find("finish-it --now"),
+              std::string::npos);
+    EXPECT_NE(refusalOf([&] { format.save(*unfinished, unfinishedPath.string()); })
+                  .find("finish-it --now"),
+              std::string::npos);
+}
