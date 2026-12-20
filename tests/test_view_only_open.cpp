@@ -292,3 +292,34 @@ TEST_F(OpenViewOnly, AReadOnlyDesignRefusesEveryEdit)
     auto editable = format.load(design.string(), UnfinishedDesign::OpenReadOnly);
     EXPECT_NO_THROW(require_editable(*editable));
 }
+
+// The refusal says why the design cannot be edited: opened view only, or
+// not finished, with what finishes it.
+TEST_F(OpenViewOnly, AnEditRefusalSaysWhyTheDesignCannotBeEdited)
+{
+    const auto refusal = [](const Assembly& assembly) {
+        try {
+            require_editable(assembly);
+        } catch (const std::runtime_error& e) {
+            return std::string(e.what());
+        }
+        return std::string();
+    };
+
+    ChipletFormat format;
+    auto viewOnly = format.load(design.string(), UnfinishedDesign::OpenReadOnly,
+                                OpenAs::ViewOnly);
+    EXPECT_EQ(refusal(*viewOnly),
+              "Test Assembly: this design was opened view only, so it cannot be edited.");
+
+    const auto unfinishedPath = fs::path(FIXTURES_DIR) / "intermediate_kicad.chiplet";
+    auto unfinished = format.load(unfinishedPath.string(), UnfinishedDesign::OpenReadOnly);
+    const std::string finalizer = unfinished->document_persistence().finalizer();
+    ASSERT_FALSE(finalizer.empty());
+    const std::string prefix = unfinished->name().empty() ? std::string()
+                                                         : unfinished->name() + ": ";
+    EXPECT_EQ(refusal(*unfinished),
+              prefix + "this design is not finished and was opened read-only, so it cannot "
+                       "be edited. To get the final design, run " + finalizer
+                       + " and open its result.");
+}
