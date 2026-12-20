@@ -1342,6 +1342,7 @@ void MainWindow::setRecoveredAssembly(std::unique_ptr<Assembly> assembly)
     const auto installation = qScopeGuard([this] { m_installingAssembly = false; });
     if (!detachAssemblyFromViews()) return;
     m_assembly = std::move(assembly);
+    adoptInSession(*m_assembly, m_viewOnlySession);
     // The recovered content and the authorized on-disk baseline are distinct.
     // Reuse the recorded pathname, but the format still checks its exact bytes
     // before replacing it. New documents without a receipt require Save As.

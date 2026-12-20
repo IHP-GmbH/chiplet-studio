@@ -1879,8 +1879,11 @@ std::optional<std::pair<std::string, std::string>> recovery_receipt(const QJsonV
 }
 } // namespace
 
-void ChipletFormat::make_view_only(Assembly& /*assembly*/)
+void ChipletFormat::make_view_only(Assembly& assembly)
 {
+    DocumentPersistence state = assembly.document_persistence();
+    state.m_view_only = true;
+    assembly.set_document_persistence(std::move(state));
 }
 
 std::string ChipletFormat::encode_recovery(const Assembly& assembly)
