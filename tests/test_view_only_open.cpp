@@ -159,11 +159,24 @@ TEST(LaunchArgsViewOnly, AnUnknownArgumentFirstOpensNoFile)
     EXPECT_NE(launch.problem.find("--edit-anyway"), std::string::npos) << launch.problem;
 }
 
+// With no file to open, the Studio still starts view only: a design opened
+// later in it, or a recovery picked in it, is view only.
 TEST(LaunchArgsViewOnly, TheArgumentWithNoPathOpensNoFile)
 {
     const auto launch = parse_launch_args({"--view-only"});
     EXPECT_FALSE(launch.file.has_value());
     EXPECT_FALSE(launch.problem.empty());
+    EXPECT_TRUE(launch.view_only);
+}
+
+// An unknown option first opens no file, and --view-only after it is still
+// honoured: it asks for less.
+TEST(LaunchArgsViewOnly, AnUnknownArgumentFirstStillHonoursTheArgument)
+{
+    const auto launch = parse_launch_args({"--edit-anyway", "--view-only", "run/design.chiplet"});
+    EXPECT_FALSE(launch.file.has_value());
+    EXPECT_NE(launch.problem.find("--edit-anyway"), std::string::npos) << launch.problem;
+    EXPECT_TRUE(launch.view_only);
 }
 
 // Opening the same file again, or
