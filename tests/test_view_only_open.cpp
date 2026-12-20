@@ -12,6 +12,7 @@
 
 #include "core/Assembly.h"
 #include "core/DocumentPersistence.h"
+#include "core/EditGuard.h"
 #include "formats/ChipletFormat.h"
 #include "ui/LaunchArgs.h"
 #include "ui/ReadOnlyWiring.h"
@@ -237,4 +238,57 @@ TEST_F(OpenViewOnly, AnUnfinishedDesignOpenedViewOnlyIsBothAndTheBannerNamesTheF
     auto recovered = format.decode_recovery(format.encode_recovery(*assembly));
     EXPECT_TRUE(recovered->document_persistence().view_only());
     EXPECT_EQ(recovered->document_persistence().finalizer(), document.finalizer());
+}
+
+// A checkpoint of an editable design, picked from the recovery dialog in a
+// Studio started with --view-only (at start or from File > Recovery), comes
+// up view only, as every open in that Studio does.
+TEST_F(OpenViewOnly, ARecoveryPickedInAViewOnlySessionIsViewOnly)
+{
+    ChipletFormat format;
+    auto editable = format.load(design.string(), UnfinishedDesign::OpenReadOnly);
+    const std::string before = readFile(design);
+    const std::string checkpoint = format.encode_recovery(*editable);
+
+    auto recovered = format.decode_recovery(checkpoint);
+    ASSERT_NE(recovered, nullptr);
+    ASSERT_FALSE(recovered->document_persistence().read_only());
+    adoptInSession(*recovered, true);
+    EXPECT_TRUE(recovered->document_persistence().view_only());
+    EXPECT_TRUE(recovered->document_persistence().read_only());
+
+    QAction save(nullptr), saveAs(nullptr);
+    QTimer autosave;
+    autosave.start(60000);
+    UnfinishedDesignBanner banner;
+    applyDocumentReadOnly(&recovered->document_persistence(), &banner, &save, &saveAs, &autosave);
+    EXPECT_FALSE(save.isEnabled());
+    EXPECT_FALSE(saveAs.isEnabled());
+    EXPECT_FALSE(autosave.isActive());
+
+    EXPECT_ANY_THROW(format.save(*recovered, design.string()));
+    EXPECT_EQ(readFile(design), before);
+    EXPECT_EQ(filesIn(dir), 1u) << "a save or a sidecar wrote a file";
+
+    auto again = format.decode_recovery(checkpoint);
+    adoptInSession(*again, false);
+    EXPECT_FALSE(again->document_persistence().read_only());
+}
+
+// Editing is off for a read-only design, for either reason, and on for an
+// editable one.
+TEST_F(OpenViewOnly, AReadOnlyDesignRefusesEveryEdit)
+{
+    ChipletFormat format;
+    auto viewOnly = format.load(design.string(), UnfinishedDesign::OpenReadOnly,
+                                OpenAs::ViewOnly);
+    EXPECT_THROW(require_editable(*viewOnly), std::runtime_error);
+
+    const auto unfinishedPath = fs::path(FIXTURES_DIR) / "intermediate_kicad.chiplet";
+    auto unfinished = format.load(unfinishedPath.string(), UnfinishedDesign::OpenReadOnly);
+    ASSERT_TRUE(unfinished->document_persistence().read_only());
+    EXPECT_THROW(require_editable(*unfinished), std::runtime_error);
+
+    auto editable = format.load(design.string(), UnfinishedDesign::OpenReadOnly);
+    EXPECT_NO_THROW(require_editable(*editable));
 }

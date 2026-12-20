@@ -143,6 +143,10 @@ public:
     // I/O receipts. Does not restore undo history or rebase relative assets.
     // Checkpoint storage is trusted local recovery input: canonical encoding
     // and semantic concordance are not cryptographic payload authentication.
+    // A recovery installed in a Studio started with --view-only is view only
+    // too, whatever the checkpoint says. Nothing makes a design editable again.
+    static void make_view_only(Assembly& assembly);
+
     std::string encode_recovery(const Assembly& assembly);
     std::unique_ptr<Assembly> decode_recovery(const std::string& payload);
 

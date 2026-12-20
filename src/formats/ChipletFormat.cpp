@@ -1879,6 +1879,10 @@ std::optional<std::pair<std::string, std::string>> recovery_receipt(const QJsonV
 }
 } // namespace
 
+void ChipletFormat::make_view_only(Assembly& /*assembly*/)
+{
+}
+
 std::string ChipletFormat::encode_recovery(const Assembly& assembly)
 {
     const auto current = serialize(assembly, {});

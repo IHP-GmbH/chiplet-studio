@@ -44,6 +44,12 @@ inline OpenAs openAsFor(OpenAs asked, bool viewOnlySession,
     return asked;
 }
 
+// A recovered design installed in a Studio started with --view-only is view
+// only, as every open in it is.
+inline void adoptInSession(Assembly& /*assembly*/, bool /*viewOnlySession*/)
+{
+}
+
 } // namespace chiplet
 
 #endif // CHIPLET_UI_READONLYWIRING_H
