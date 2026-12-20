@@ -67,7 +67,8 @@ public:
      */
     void openFile(const QString& path, OpenAs openAs = OpenAs::Editable);
     // Started with --view-only: every design this window opens, reloads or
-    // recovers is view only. A new design (File > New) is not: no run made it.
+    // recovers is view only. A new design (File > New) is not: it is made here,
+    // not derived from a source file by a run.
     void setViewOnlySession() { m_viewOnlySession = true; }
 
 signals:

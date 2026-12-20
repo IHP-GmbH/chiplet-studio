@@ -61,8 +61,8 @@ struct DocumentPersistence {
     std::vector<PreservedRoot> roots; // Unsupported roots and source flow, in order.
     std::optional<SaveReceipt> primary;
     std::optional<SaveReceipt> autosave;
-    // Every save of it is refused, and so is every edit through the Python
-    // bindings' handles: it is unfinished, or it is view only.
+    // A read-only design is unfinished or view only. Every save of it is
+    // refused, and so is every edit through the Python bindings' handles.
     // An unfinished design is one the file says the flow wrote before its last
     // step (_metadata.finalize_required). Set only by ChipletFormat.
     bool read_only() const { return m_finalizer.has_value() || m_view_only; }

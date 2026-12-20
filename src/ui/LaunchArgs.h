@@ -17,7 +17,8 @@ namespace chiplet {
 
 struct LaunchArgs {
     std::optional<std::string> file;  // the .chiplet to open, if any
-    bool view_only = false;           // every design Studio opens is view only
+    // Every design this Studio opens, reloads or recovers is view only.
+    bool view_only = false;
     std::string problem;              // why nothing is opened, for the log
 };
 
