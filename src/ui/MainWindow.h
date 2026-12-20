@@ -66,7 +66,8 @@ public:
      * Open a .chiplet file programmatically (for CLI argument support).
      */
     void openFile(const QString& path, OpenAs openAs = OpenAs::Editable);
-    // Started with --view-only: every file this window opens is view only.
+    // Started with --view-only: every design this window opens, reloads or
+    // recovers is view only. A new design (File > New) is not: no run made it.
     void setViewOnlySession() { m_viewOnlySession = true; }
 
 signals:

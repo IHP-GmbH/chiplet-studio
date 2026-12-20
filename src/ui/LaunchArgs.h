@@ -17,7 +17,7 @@ namespace chiplet {
 
 struct LaunchArgs {
     std::optional<std::string> file;  // the .chiplet to open, if any
-    bool view_only = false;           // the Studio is view only (--view-only)
+    bool view_only = false;           // every design Studio opens is view only
     std::string problem;              // why nothing is opened, for the log
 };
 
@@ -25,8 +25,9 @@ struct LaunchArgs {
 // --view-only followed by the file. Any other argument starting with "--" opens
 // nothing: an option this Studio does not know may be one that asks for less
 // than editing, and guessing would open the design editable.
-// --view-only anywhere makes the Studio view only, even when no file is
-// opened: it asks for less, so it is always honoured.
+// --view-only anywhere makes every design this Studio opens, reloads or
+// recovers view only, even when no file is opened at start: it asks for
+// less, so it is always honoured.
 inline LaunchArgs parse_launch_args(const std::vector<std::string>& args)
 {
     LaunchArgs launch;

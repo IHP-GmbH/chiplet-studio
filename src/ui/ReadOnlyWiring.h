@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 IHP GmbH
 // SPDX-License-Identifier: GPL-3.0-or-later
 /*
- * ReadOnlyWiring.h - What MainWindow turns off for a read-only design
+ * ReadOnlyWiring.h - What MainWindow does for a read-only design and a view-only Studio
  *
  * Out of MainWindow so that a test can call it with real actions and a real
  * timer: no test can build MainWindow itself.

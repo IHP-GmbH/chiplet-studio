@@ -180,7 +180,7 @@ int main(int argc, char *argv[])
         }
     }
 
-    if (argc > 1 && openedRecovery) {
+    if (launch.file && openedRecovery) {
         qWarning("Chiplet Studio: the command-line document was not opened over "
                  "the selected recovery. Use File > Open after reviewing it.");
         window.statusBar()->showMessage(QObject::tr(
