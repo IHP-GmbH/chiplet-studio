@@ -269,14 +269,72 @@ TEST_F(OpenUnmodelledType, ALongListOfTypesIsCutAt200Characters)
               std::string::npos);
 }
 
+// The cut counts bytes and never splits a character.
+TEST_F(OpenUnmodelledType, TheCutNeverSplitsACharacter)
+{
+    // "quantum_widget, " is 16 bytes, so the two bytes of the e-acute are bytes
+    // 199 and 200 of the list.
+    const std::string longType = std::string(183, 't') + "\xc3\xa9" + "tail";
+    std::string text = readFile(design);
+    const std::string from = "type: carrier_macro";
+    text.replace(text.find(from), from.size(), "type: \"" + longType + "\"");
+    writeFile(design, text);
+    ChipletFormat format;
+    auto assembly = format.load(design.string());
+    EXPECT_EQ(assembly->document_persistence().unmodelled_types_listed(),
+              "quantum_widget, " + std::string(183, 't') + "...");
+}
+
+// A type is a scalar from the file. In a message it is one line, and an empty
+// one is still seen.
+TEST_F(OpenUnmodelledType, TheListIsOneLineAndShowsAnEmptyType)
+{
+    std::string text = readFile(design);
+    const std::string from = "type: carrier_macro";
+    text.replace(text.find(from), from.size(), "type: \"\"");
+    const std::string other = "type: quantum_widget";
+    text.replace(text.find(other), other.size(), "type: \"two\\nlines\"");
+    writeFile(design, text);
+    ChipletFormat format;
+    auto assembly = format.load(design.string());
+    EXPECT_EQ(assembly->document_persistence().unmodelled_types_listed(), "\"\", two lines");
+}
+
+// An empty type is a type Studio does not handle too, and is never written as
+// a die, so a checkpoint of it recovers read-only.
+TEST_F(OpenUnmodelledType, AnEmptyTypeIsKeptThroughACheckpoint)
+{
+    std::string text = readFile(design);
+    const std::string from = "type: carrier_macro";
+    text.replace(text.find(from), from.size(), "type: \"\"");
+    writeFile(design, text);
+    ChipletFormat format;
+    auto assembly = format.load(design.string());
+    const std::vector<std::string> types = {"", "quantum_widget"};
+    EXPECT_EQ(assembly->document_persistence().unmodelled_types(), types);
+    auto recovered = format.decode_recovery(format.encode_recovery(*assembly));
+    ASSERT_NE(recovered, nullptr);
+    EXPECT_EQ(recovered->document_persistence().unmodelled_types(), types);
+    EXPECT_TRUE(recovered->document_persistence().read_only());
+}
+
 // Unfinished comes first, then the unhandled type, then view only.
 TEST_F(OpenUnmodelledType, TheReasonsAreToldUnfinishedThenTypeThenViewOnly)
 {
     ChipletFormat format;
     auto viewOnly = format.load(design.string(), UnfinishedDesign::OpenReadOnly,
                                 OpenAs::ViewOnly);
-    EXPECT_NE(refusalOf([&] { require_editable(*viewOnly); }).find("does not handle"),
-              std::string::npos);
+    const std::string types = "carrier_macro, quantum_widget";
+    EXPECT_EQ(refusalOf([&] { require_editable(*viewOnly); }),
+              "Unmodelled Component Types: this design has components of a type this "
+              "version of Studio does not handle (" + types + "), so it cannot be edited.");
+    EXPECT_EQ(refusalOf([&] { format.save(*viewOnly, design.string()); }),
+              design.string() + ": this design has components of a type this version of "
+              "Studio does not handle (" + types + "), so it is not saved.");
+    UnfinishedDesignBanner banner;
+    banner.showFor(viewOnly->document_persistence());
+    EXPECT_EQ(banner.text(), UnfinishedDesignBanner::unmodelledTypesText(
+                                 QString::fromStdString(types)));
 
     std::string text = readFile(design);
     const std::string anchor = "assembly:";
@@ -290,4 +348,6 @@ TEST_F(OpenUnmodelledType, TheReasonsAreToldUnfinishedThenTypeThenViewOnly)
     EXPECT_NE(refusalOf([&] { format.save(*unfinished, unfinishedPath.string()); })
                   .find("finish-it --now"),
               std::string::npos);
+    banner.showFor(unfinished->document_persistence());
+    EXPECT_EQ(banner.text(), UnfinishedDesignBanner::textFor(QString("finish-it --now")));
 }
