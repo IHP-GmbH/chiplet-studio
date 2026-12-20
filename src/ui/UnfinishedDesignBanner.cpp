@@ -25,6 +25,14 @@ QString UnfinishedDesignBanner::textFor(const QString& finalizer)
         .arg(finalizer);
 }
 
+QString UnfinishedDesignBanner::unmodelledTypesText(const QString& types)
+{
+    return tr("This design has components of a type this version of Studio does not handle "
+              "(%1); they are drawn as dies. It is opened read-only; editing and saving are "
+              "off, so a save cannot change them.")
+        .arg(types);
+}
+
 QString UnfinishedDesignBanner::viewOnlyText()
 {
     return tr("This design was made by a run from its source file, and is opened view only; "
@@ -39,9 +47,13 @@ void UnfinishedDesignBanner::showFor(const DocumentPersistence& document)
         hide();
         return;
     }
-    // Unfinished says more than view only: it names what finishes the design.
+    // Unfinished says the most: it names what finishes the design. Then the
+    // types this Studio does not handle, which nothing done here removes, then
+    // view only.
     if (document.finalizer().empty()) {
-        setText(viewOnlyText());
+        setText(document.unmodelled_types().empty()
+            ? viewOnlyText()
+            : unmodelledTypesText(QString::fromStdString(document.unmodelled_types_listed())));
         show();
         return;
     }

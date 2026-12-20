@@ -23,6 +23,7 @@ add_executable(chiplet_tests
     test_chiplet_format.cpp
     test_unfinished_design.cpp
     test_view_only_open.cpp
+    test_unmodelled_type_open.cpp
     test_document_preservation.cpp
     test_recovery_checkpoint.cpp
     test_recovery_dialog.cpp
