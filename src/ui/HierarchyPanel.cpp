@@ -6,6 +6,7 @@
  */
 
 #include "HierarchyPanel.h"
+#include "ComponentTypeLabel.h"
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
@@ -95,7 +96,7 @@ void HierarchyPanel::refresh()
     for (const auto& comp : m_assembly->components()) {
         QTreeWidgetItem* item = new QTreeWidgetItem(root);
         item->setText(0, QString::fromStdString(comp->id()));
-        item->setText(1, typeToString(comp->type()));
+        item->setText(1, componentTypeLabel(*comp));
         item->setText(2, QString::fromStdString(comp->technology()));
         item->setText(3, renderModeToString(comp->render_mode()));
         item->setIcon(0, iconForComponent(*comp));
@@ -374,21 +375,6 @@ QIcon HierarchyPanel::createIconFromStyle(const ComponentStyle* style) const
 
     p.end();
     return QIcon(pix);
-}
-
-QString HierarchyPanel::typeToString(ComponentType type) const
-{
-    switch (type) {
-        case ComponentType::Die:
-            return "Die";
-        case ComponentType::DieArray:
-            return "Die Array";
-        case ComponentType::Interposer:
-            return "Interposer";
-        case ComponentType::Substrate:
-            return "Substrate";
-    }
-    return "Unknown";
 }
 
 void HierarchyPanel::updateRenderModeDisplay(const QString& componentId)

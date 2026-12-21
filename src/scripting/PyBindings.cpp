@@ -18,6 +18,7 @@
 
 #include "core/Assembly.h"
 #include "core/EditGuard.h"
+#include "core/OneLine.h"
 #include "core/Component.h"
 #include "core/Technology.h"
 #include "core/Interface.h"
@@ -228,7 +229,15 @@ PYBIND11_MODULE(chiplet_studio, m) {
         .def_property("name",
             [](const ComponentHandle& h) { return h.ref().name(); },
             [](ComponentHandle& h, const std::string& name) { h.edit().set_name(name); })
-        .def_property_readonly("type", [](const ComponentHandle& h) { return h.ref().type(); })
+        // None for a type this Studio does not handle: it is drawn as a die, but
+        // it is not one. type_name is the type as the file writes it.
+        .def_property_readonly("type", [](const ComponentHandle& h) -> std::optional<ComponentType> {
+            if (h.ref().unmodelled_type()) return std::nullopt;
+            return h.ref().type();
+        })
+        .def_property_readonly("type_name", [](const ComponentHandle& h) {
+            return h.ref().unmodelled_type().value_or(component_type_to_string(h.ref().type()));
+        })
         .def_property_readonly("technology", [](const ComponentHandle& h) { return h.ref().technology(); })
         .def_property_readonly("layout_path", [](const ComponentHandle& h) { return h.ref().layout_path(); })
         .def_property_readonly("top_cell", [](const ComponentHandle& h) { return h.ref().top_cell(); })
@@ -274,6 +283,8 @@ PYBIND11_MODULE(chiplet_studio, m) {
              "Set the technology ID for this component")
         .def("__repr__", [](const ComponentHandle& h) {
             const Component& c = h.ref();
+            if (const auto& type = c.unmodelled_type())
+                return "<Component '" + c.id() + "' type='" + cut_short(one_line(*type)) + "'>";
             std::string typeStr;
             switch (c.type()) {
                 case ComponentType::Die: typeStr = "Die"; break;

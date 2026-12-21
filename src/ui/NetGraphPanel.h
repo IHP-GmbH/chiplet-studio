@@ -68,10 +68,9 @@ public:
     static constexpr int TYPE_EDGE = 2;
     static constexpr int TYPE_HUB = 3;
 
-    // Color/label helpers (public for use by graphics item subclasses)
+    // Color helpers (public for use by graphics item subclasses)
     static QColor colorForNetClass(NetClass nc);
     static QColor colorForComponentType(ComponentType type);
-    static QString labelForComponentType(ComponentType type);
 
 public slots:
     void highlightComponent(const QString& componentId);

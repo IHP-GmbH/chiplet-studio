@@ -6,6 +6,7 @@
  */
 
 #include "NetGraphPanel.h"
+#include "ComponentTypeLabel.h"
 #include "core/Assembly.h"
 #include "core/Component.h"
 #include "core/Netlist.h"
@@ -358,7 +359,8 @@ void NetGraphPanel::buildGraph()
         }
 
         QColor color = colorForComponentType(type);
-        auto* node = new ComponentNode(qid, qid, labelForComponentType(type), color);
+        auto* node = new ComponentNode(
+            qid, qid, comp ? componentTypeLabel(*comp) : componentTypeLabel(type), color);
         m_scene->addItem(node);
         m_nodeMap[qid] = node;
     }
@@ -680,17 +682,6 @@ QColor NetGraphPanel::colorForComponentType(ComponentType type)
         case ComponentType::Substrate:  return QColor(220, 180, 100);  // Sandy/gold
     }
     return QColor(180, 180, 180);
-}
-
-QString NetGraphPanel::labelForComponentType(ComponentType type)
-{
-    switch (type) {
-        case ComponentType::Die:        return "Die";
-        case ComponentType::DieArray:   return "Die Array";
-        case ComponentType::Interposer: return "Interposer";
-        case ComponentType::Substrate:  return "Substrate";
-    }
-    return "Unknown";
 }
 
 } // namespace chiplet
