@@ -60,6 +60,8 @@ public:
     // match by netlist relationship instead of fragile pixel proximity.
     static constexpr int ROLE_EDGE_COMP1 = Qt::UserRole + 3;
     static constexpr int ROLE_EDGE_COMP2 = Qt::UserRole + 4;
+    // The component type a node shows below its name.
+    static constexpr int ROLE_TYPE_LABEL = Qt::UserRole + 5;
 
     // Item type values stored in ROLE_ITEM_TYPE
     static constexpr int TYPE_NODE = 1;
