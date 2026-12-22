@@ -51,8 +51,7 @@ std::unique_ptr<Assembly> createTestAssembly()
 
 TEST(HierarchyPanelLogic, TypeToStringMapping)
 {
-    // Test the expected string mappings
-    // These are tested via ComponentStyle since typeToString is private
+    // Each type has a default style of its own type.
 
     EXPECT_EQ(ComponentStyleFile::default_style(ComponentType::Die).type, ComponentType::Die);
     EXPECT_EQ(ComponentStyleFile::default_style(ComponentType::Interposer).type, ComponentType::Interposer);

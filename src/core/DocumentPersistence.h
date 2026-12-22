@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2026 IHP GmbH
 #pragma once
 
+#include "core/OneLine.h"
+
 #include <optional>
 #include <memory>
 #include <string>
@@ -80,23 +82,16 @@ struct DocumentPersistence {
     // The component types the file names that this Studio does not handle,
     // sorted and each once. Nothing clears them. Set only by ChipletFormat.
     const std::vector<std::string>& unmodelled_types() const { return m_unmodelled_types; }
-    // The same, joined with ", " for a message. An ASCII control character
-    // reads as a space and an empty type as "". Past 200 bytes it is cut
-    // there, never inside a character, and ends "...".
+    // The same, joined with ", " for a message: each on one line, and the list
+    // cut when it is long.
     std::string unmodelled_types_listed() const
     {
-        constexpr std::size_t kMax = 200;
         std::string listed;
         for (const auto& type : m_unmodelled_types) {
             if (!listed.empty()) listed += ", ";
-            if (type.empty()) listed += "\"\"";
-            for (const char c : type)
-                listed += (static_cast<unsigned char>(c) < 0x20 || c == 0x7f) ? ' ' : c;
+            listed += type_on_one_line(type);
         }
-        if (listed.size() <= kMax) return listed;
-        std::size_t cut = kMax;
-        while (cut > 0 && (static_cast<unsigned char>(listed[cut]) & 0xC0) == 0x80) --cut;
-        return listed.substr(0, cut) + "...";
+        return cut_short(listed);
     }
 private:
     friend class ChipletFormat;

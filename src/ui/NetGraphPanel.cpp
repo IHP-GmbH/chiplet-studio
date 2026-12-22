@@ -6,6 +6,7 @@
  */
 
 #include "NetGraphPanel.h"
+#include "ComponentTypeLabel.h"
 #include "core/Assembly.h"
 #include "core/Component.h"
 #include "core/Netlist.h"
@@ -38,16 +39,16 @@ namespace {
 class ComponentNode : public QGraphicsRectItem {
 public:
     ComponentNode(const QString& componentId, const QString& displayName,
-                  ComponentType type, QColor color, QGraphicsItem* parent = nullptr)
+                  const QString& typeLabel, QColor color, QGraphicsItem* parent = nullptr)
         : QGraphicsRectItem(0, 0, NetGraphPanel::NODE_WIDTH, NetGraphPanel::NODE_HEIGHT, parent)
         , m_componentId(componentId)
         , m_displayName(displayName)
-        , m_typeLabel(NetGraphPanel::labelForComponentType(type))
         , m_fillColor(color)
         , m_highlighted(false)
     {
         setData(NetGraphPanel::ROLE_COMPONENT_ID, componentId);
         setData(NetGraphPanel::ROLE_ITEM_TYPE, NetGraphPanel::TYPE_NODE);
+        setData(NetGraphPanel::ROLE_TYPE_LABEL, typeLabel);
         setFlag(ItemIsSelectable, true);
         setAcceptHoverEvents(true);
         setPen(QPen(Qt::black, 1.5));
@@ -87,7 +88,10 @@ public:
         painter->setFont(typeFont);
         painter->setPen(QColor(60, 60, 60));
         QRectF typeRect(r.x(), r.y() + r.height() / 2 + 2, r.width(), r.height() / 2 - 6);
-        painter->drawText(typeRect, Qt::AlignCenter, m_typeLabel);
+        painter->drawText(typeRect, Qt::AlignCenter,
+                          QFontMetrics(typeFont).elidedText(
+                              data(NetGraphPanel::ROLE_TYPE_LABEL).toString(), Qt::ElideRight,
+                              static_cast<int>(typeRect.width())));
     }
 
     void setHighlighted(bool h)
@@ -115,7 +119,6 @@ protected:
 private:
     QString m_componentId;
     QString m_displayName;
-    QString m_typeLabel;
     QColor m_fillColor;
     bool m_highlighted;
 };
@@ -358,7 +361,8 @@ void NetGraphPanel::buildGraph()
         }
 
         QColor color = colorForComponentType(type);
-        auto* node = new ComponentNode(qid, qid, type, color);
+        auto* node = new ComponentNode(
+            qid, qid, comp ? componentTypeLabel(*comp) : componentTypeLabel(type), color);
         m_scene->addItem(node);
         m_nodeMap[qid] = node;
     }
@@ -680,17 +684,6 @@ QColor NetGraphPanel::colorForComponentType(ComponentType type)
         case ComponentType::Substrate:  return QColor(220, 180, 100);  // Sandy/gold
     }
     return QColor(180, 180, 180);
-}
-
-QString NetGraphPanel::labelForComponentType(ComponentType type)
-{
-    switch (type) {
-        case ComponentType::Die:        return "Die";
-        case ComponentType::DieArray:   return "Die Array";
-        case ComponentType::Interposer: return "Interposer";
-        case ComponentType::Substrate:  return "Substrate";
-    }
-    return "Unknown";
 }
 
 } // namespace chiplet

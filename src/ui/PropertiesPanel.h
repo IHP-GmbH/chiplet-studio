@@ -204,9 +204,6 @@ private:
     // One rendered-layer row, checkbox seeded from the visibility resolver.
     QTreeWidgetItem* makeRenderedLayerRow(const RenderedLayerInfo& l, const QString& source);
 
-    // Type conversion
-    QString typeToString(ComponentType type) const;
-
     // Shared tail of the interconnect views: the resolved fragments' body
     // layers as a live layer tree bound to the interposer (merge target).
     void populateInterconnectBodyLayers(const std::vector<std::string>& keys,

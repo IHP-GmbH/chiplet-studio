@@ -290,8 +290,28 @@ except Exception as e:
     sys.exit(1)
 
 print("")
+print("Test 13: A component type Studio does not handle is not called a die...")
+try:
+    fixtures = os.environ["CHIPLET_FIXTURES"]
+    uasm = cs.load_assembly(os.path.join(fixtures, "unmodelled_component_type.chiplet"))
+    die = uasm.component("U1")
+    assert die.type == cs.ComponentType.Die
+    assert die.type_name == "die", die.type_name
+    assert repr(die) == "<Component 'U1' type=Die>", repr(die)
+    device = uasm.component("C1")
+    assert device.type is None, device.type
+    assert device.type_name == "carrier_macro", device.type_name
+    assert repr(device) == "<Component 'C1' type='carrier_macro'>", repr(device)
+    print("  PASS")
+except Exception as e:
+    print(f"  FAIL: {e}")
+    import traceback
+    traceback.print_exc()
+    sys.exit(1)
+
+print("")
 print("=" * 50)
-print("All 12 tests passed!")
+print("All 13 tests passed!")
 print("=" * 50)
 EOF
 

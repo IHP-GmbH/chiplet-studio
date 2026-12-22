@@ -112,7 +112,6 @@ private:
     void setupContextMenu();
     QIcon iconForComponent(const Component& comp) const;
     QIcon createIconFromStyle(const ComponentStyle* style) const;
-    QString typeToString(ComponentType type) const;
     static QString renderModeToString(RenderMode mode);
     QTreeWidgetItem* findItemById(const QString& componentId) const;
 

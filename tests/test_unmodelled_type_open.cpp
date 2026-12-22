@@ -14,19 +14,28 @@
 #include "core/Assembly.h"
 #include "core/DocumentPersistence.h"
 #include "core/EditGuard.h"
+#include "core/Netlist.h"
 #include "formats/ChipletFormat.h"
+#include "ui/HierarchyPanel.h"
+#include "ui/NetGraphPanel.h"
+#include "ui/PropertiesPanel.h"
 #include "ui/ReadOnlyWiring.h"
 #include "ui/UnfinishedDesignBanner.h"
 
 #include <QAction>
 #include <QByteArray>
+#include <QGraphicsItem>
+#include <QGraphicsScene>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLabel>
 #include <QTimer>
+#include <QTreeWidget>
 
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -75,6 +84,20 @@ std::string refusalOf(F&& action)
         return e.what();
     }
     return {};
+}
+
+// The type each component's row of the hierarchy shows.
+std::map<std::string, std::string> hierarchyTypes(Assembly& assembly)
+{
+    HierarchyPanel panel;
+    panel.setAssembly(&assembly);
+    std::map<std::string, std::string> shown;
+    const auto* tree = panel.findChild<QTreeWidget*>();
+    if (!tree || tree->topLevelItemCount() == 0) return shown;
+    const auto* root = tree->topLevelItem(0);
+    for (int row = 0; row < root->childCount(); ++row)
+        shown[root->child(row)->text(0).toStdString()] = root->child(row)->text(1).toStdString();
+    return shown;
 }
 
 const std::vector<std::string> kUnhandled = {"carrier_macro", "quantum_widget"};
@@ -350,4 +373,109 @@ TEST_F(OpenUnmodelledType, TheReasonsAreToldUnfinishedThenTypeThenViewOnly)
               std::string::npos);
     banner.showFor(unfinished->document_persistence());
     EXPECT_EQ(banner.text(), UnfinishedDesignBanner::textFor(QString("finish-it --now")));
+}
+
+// A type Studio does not handle is drawn as a die, but it is not called one:
+// each panel shows the type as the file wrote it.
+TEST_F(OpenUnmodelledType, TheHierarchyShowsTheTypeAsTheFileWroteIt)
+{
+    ChipletFormat format;
+    auto assembly = format.load(design.string());
+    const std::map<std::string, std::string> expected = {
+        {"interposer", "Interposer"}, {"U1", "Die"},
+        {"C1", "carrier_macro"}, {"Q1", "quantum_widget"}};
+    EXPECT_EQ(hierarchyTypes(*assembly), expected);
+}
+
+TEST_F(OpenUnmodelledType, ThePropertiesShowTheTypeAsTheFileWroteIt)
+{
+    // Markup in a type is shown, not rendered.
+    std::string text = readFile(design);
+    const std::string from = "type: quantum_widget";
+    text.replace(text.find(from), from.size(), "type: \"<b>widget</b>\"");
+    writeFile(design, text);
+    ChipletFormat format;
+    auto assembly = format.load(design.string());
+    PropertiesPanel panel;
+    const auto labelWith = [&](const QString& shown) -> const QLabel* {
+        for (const auto* label : panel.findChildren<QLabel*>())
+            if (label->text() == shown) return label;
+        return nullptr;
+    };
+    panel.setComponent("U1", assembly.get());
+    EXPECT_NE(labelWith("Die"), nullptr);
+    panel.setComponent("C1", assembly.get());
+    EXPECT_NE(labelWith("carrier_macro"), nullptr);
+    EXPECT_EQ(labelWith("Die"), nullptr);
+    panel.setComponent("Q1", assembly.get());
+    const auto* markup = labelWith("<b>widget</b>");
+    ASSERT_NE(markup, nullptr);
+    EXPECT_EQ(markup->textFormat(), Qt::PlainText);
+}
+
+TEST_F(OpenUnmodelledType, TheNetGraphShowsTheTypeAsTheFileWroteIt)
+{
+    ChipletFormat format;
+    auto assembly = format.load(design.string());
+    Net net("N1", NetClass::Signal);
+    net.add_connection("U1", "a");
+    net.add_connection("C1", "b");
+    Netlist netlist;
+    netlist.add_net(std::move(net));
+    assembly->set_netlist(std::move(netlist));
+    NetGraphPanel panel;
+    panel.setAssembly(assembly.get());
+    std::map<std::string, std::string> shown;
+    for (const auto* item : panel.graphicsScene()->items())
+        if (item->data(NetGraphPanel::ROLE_ITEM_TYPE).toInt() == NetGraphPanel::TYPE_NODE)
+            shown[item->data(NetGraphPanel::ROLE_COMPONENT_ID).toString().toStdString()] =
+                item->data(NetGraphPanel::ROLE_TYPE_LABEL).toString().toStdString();
+    const std::map<std::string, std::string> expected = {{"U1", "Die"}, {"C1", "carrier_macro"}};
+    EXPECT_EQ(shown, expected);
+}
+
+// A panel shows a type as the messages list it: on one line, an empty one still
+// seen, and a long one cut.
+TEST_F(OpenUnmodelledType, APanelShowsATypeOnOneShortLine)
+{
+    const std::string original = readFile(design);
+    const std::string from = "type: carrier_macro";
+    for (const auto& [written, shown] : std::vector<std::pair<std::string, std::string>>{
+             {"\"\"", "\"\""},
+             {"\"two\\nlines\"", "two lines"},
+             {std::string(250, 't'), std::string(200, 't') + "..."}}) {
+        std::string text = original;
+        text.replace(text.find(from), from.size(), "type: " + written);
+        writeFile(design, text);
+        ChipletFormat format;
+        auto assembly = format.load(design.string());
+        EXPECT_EQ(hierarchyTypes(*assembly)["C1"], shown);
+    }
+}
+
+// Unicode has line breaks of its own, and a label breaks its line at them. A
+// file can hold one only as an escape. The list shows each as a space; the type
+// itself is kept, also through a checkpoint.
+TEST_F(OpenUnmodelledType, AUnicodeLineBreakInATypeReadsAsASpace)
+{
+    const std::string original = readFile(design);
+    const std::string from = "type: carrier_macro";
+    for (const auto& [escape, lineBreak] : std::vector<std::pair<std::string, std::string>>{
+             {"\\u0085", "\xc2\x85"},
+             {"\\u2028", "\xe2\x80\xa8"},
+             {"\\u2029", "\xe2\x80\xa9"}}) {
+        const std::string type = "two" + lineBreak + "lines";
+        std::string text = original;
+        text.replace(text.find(from), from.size(), "type: \"two" + escape + "lines\"");
+        writeFile(design, text);
+        ChipletFormat format;
+        auto assembly = format.load(design.string());
+        const std::vector<std::string> types = {"quantum_widget", type};
+        ASSERT_EQ(assembly->document_persistence().unmodelled_types(), types);
+        EXPECT_EQ(assembly->document_persistence().unmodelled_types_listed(),
+                  "quantum_widget, two lines");
+        auto recovered = format.decode_recovery(format.encode_recovery(*assembly));
+        ASSERT_NE(recovered, nullptr);
+        EXPECT_EQ(recovered->document_persistence().unmodelled_types(), types);
+    }
 }

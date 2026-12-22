@@ -79,7 +79,7 @@ Values: `Die`, `DieArray`, `Interposer`, `Substrate`.
 
 ## `Component`
 
-Attributes: `id`, `name`, `type`, `technology`, `layout_path`, `top_cell`, `anchor`, `position`, `rotation`, `dimensions`, `is_array`.
+Attributes: `id`, `name`, `type`, `type_name`, `technology`, `layout_path`, `top_cell`, `anchor`, `position`, `rotation`, `dimensions`, `is_array`.
 
 ### `Component.__init__`
 
