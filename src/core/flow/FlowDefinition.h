@@ -6,7 +6,7 @@
  *
  * FlowDefinition is a thread-safe, QObject-free representation of a flow
  * pipeline. ChipletFormat populates it during load (on a worker thread),
- * and MainWindow copies the data into FlowEngine on the main thread.
+ * and the flow panel lists its steps. Studio runs none of them.
  */
 
 #ifndef CHIPLET_CORE_FLOW_FLOWDEFINITION_H

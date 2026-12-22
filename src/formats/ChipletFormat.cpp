@@ -755,8 +755,7 @@ std::unique_ptr<Assembly> ChipletFormat::load_buffer(
         // block survives the next save untouched, because writeSourceBytes keys
         // on the bytes and not on has_flow, so nothing the author wrote is lost
         // and the reference can be fixed here or in a text editor. What the
-        // user gives up meanwhile is running the flow, which was never going to
-        // work with a reference that does not resolve.
+        // user gives up meanwhile is seeing the steps listed.
         //
         // YAML::Load is inside the guard too: the block is opaque to the
         // reader, so nothing upstream has promised these bytes parse.
@@ -770,19 +769,18 @@ std::unique_ptr<Assembly> ChipletFormat::load_buffer(
             m_warnings.push_back(
                 std::string("the flow block could not be read (") + e.what() +
                 "), so this document opened without it. The block itself is "
-                "intact and saving keeps it exactly as it is; the flow cannot "
-                "be run until the reference resolves.");
+                "intact and saving keeps it exactly as it is; its steps "
+                "are not listed until it can be read.");
         }
 
         // working_directory stays exactly as the document declared it, empty
         // included. It used to be filled in here with this loader's own
         // absolute base path, which is a fact about the machine that opened the
-        // file and not about the design; the effective directory is a RUNTIME
-        // question, resolved by whoever runs the flow
-        // (MainWindow::populateFlowEngine) against the file's own directory.
+        // file and not about the design; the effective directory is a question
+        // for whoever runs the flow.
 
         // Definition and bytes together. The FlowDefinition is what this
-        // program RUNS; the bytes are what it WRITES. They are not the same
+        // program LISTS; the bytes are what it WRITES. They are not the same
         // job, and conflating them is how a round trip loses the half of the
         // block this program does not model. This is the one place that may
         // attach bytes, because this is the one place that has them.

@@ -1,8 +1,8 @@
 # OpenROAD 3Dblox flow demo
 
-Loads a small two-die assembly whose `flow:` block runs two steps from the
-Flow Pipeline panel. Today the first step refuses this file; see Status
-below.
+A small two-die assembly whose `flow:` block names two steps. Chiplet Studio
+lists them in its Flow Pipeline panel and starts neither; run them from a
+shell, as below. Today the first step refuses this file; see Status.
 
 1. **Export to 3Dblox** — converts this `.chiplet` into `.3dbv`/`.3dbx`
    (plus minimal technology LEFs) with the ADK's `chiplet2dbx` exporter.
@@ -56,9 +56,7 @@ dies that have both.
 This section runs only once each die has a `layout:` in the file and a die
 contract (see Status); with the file as shipped, the export step fails.
 
-Open `openroad_3dblox_demo.chiplet` in Chiplet Studio; the Flow Pipeline
-dock appears automatically. Click **Run All**. Both steps also run
-headlessly from this directory:
+From this directory:
 
 ```bash
 python3 ../../../adk/openroad/chiplet2dbx.py \
@@ -69,8 +67,8 @@ python3 ../../../adk/openroad/chiplet2dbx.py \
 
 A clean run prints `READ_3DBX_OK` / `CHECK_3DBLOX_OK` and no warnings. To
 see the pipeline catch a real problem, edit a die's `position.z` by one
-micron and rerun: the export step itself turns red (the exporter verifies
+micron and rerun: the export step itself fails (the exporter verifies
 `z == mount surface + stack height` exactly and refuses to emit
 inconsistent geometry). Hand-editing a `z:` in the generated `.3dbx`
 instead shows the same rule enforced on the OpenROAD side: `check_3dblox`
-reports an invalid connection and the check step turns red.
+reports an invalid connection and the check step fails.

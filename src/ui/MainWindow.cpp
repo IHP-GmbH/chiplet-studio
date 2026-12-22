@@ -39,7 +39,6 @@
 #include "core/commands/CmdMoveComponent.h"
 #include "core/commands/CmdSetRenderMode.h"
 #include "scripting/ScriptEngine.h"
-#include "core/flow/FlowEngine.h"
 #include "core/flow/FlowConfig.h"
 #include <QMenuBar>
 #include <QMenu>
@@ -587,13 +586,7 @@ void MainWindow::onFileNew()
     // Initialize command processor for undo/redo
     initializeCommandProcessor();
 
-    // Clear flow panel
-    if (m_flowEngine) {
-        m_flowEngine->clear_steps();
-    }
-    if (m_flowPanel) {
-        m_flowPanel->set_flow_engine(nullptr);
-    }
+    showFlowSteps();
 
     // Reset autosave timer
     if (m_autoSaveTimer) {
@@ -934,8 +927,7 @@ void MainWindow::onAssemblyLoadFinished()
     // Initialize command processor for undo/redo
     initializeCommandProcessor();
 
-    // Populate flow engine from assembly's flow definition
-    populateFlowEngine();
+    showFlowSteps();
 
     // Load assembly GDS into 2D panel if available
     loadAssemblyGds();
@@ -1368,8 +1360,7 @@ void MainWindow::setRecoveredAssembly(std::unique_ptr<Assembly> assembly)
     setWindowModified(true);
     statusBar()->showMessage(tr("Recovered checkpoint; undo/redo history starts empty."), 8000);
 
-    // Populate flow engine from recovered assembly
-    populateFlowEngine();
+    showFlowSteps();
 
     // Recovery detaches the outgoing 2D view just like a normal open. Restore
     // the recovered document's on-disk layout as well; this does not regenerate
@@ -1525,8 +1516,6 @@ void MainWindow::setupScriptConsole()
 
 void MainWindow::setupFlowPanel()
 {
-    m_flowEngine = new FlowEngine(this);
-
     m_flowPanel = new FlowPanel(this);
 
     m_flowPanelDock = new QDockWidget("Flow Pipeline", this);
@@ -1541,32 +1530,16 @@ void MainWindow::setupFlowPanel()
     // Tab with the script console; both start hidden. The Python console is a
     // power-user surface reopened via View > Python Console (Ctrl+`). The flow
     // panel has no menu toggle and reveals itself only when the loaded assembly
-    // defines a flow (see populateFlowEngine), so it never shows an empty panel.
+    // defines a flow (see showFlowSteps), so it never shows an empty panel.
     if (m_scriptConsoleDock) {
         tabifyDockWidget(m_scriptConsoleDock, m_flowPanelDock);
         m_scriptConsoleDock->hide();
     }
     m_flowPanelDock->hide();
 
-    // Connect FlowPanel signals to FlowEngine
-    connect(m_flowPanel, &FlowPanel::stepRunRequested,
-            this, [this](const QString& id) {
-                if (m_flowEngine) {
-                    m_flowEngine->run_step(id.toStdString());
-                }
-            });
-
-    connect(m_flowPanel, &FlowPanel::runAllRequested,
-            this, [this]() {
-                if (m_flowEngine) {
-                    m_flowEngine->run_all();
-                }
-            });
-
     // View menu (kept for the base-plane toggle below). The Flow Pipeline dock has
-    // no menu entry on purpose: it is not user-toggled and auto-reveals only when the
-    // assembly defines a flow (populateFlowEngine). This keeps the tested flow engine
-    // available without advertising an empty panel that no shipped project populates.
+    // no menu entry on purpose: it shows itself only when the
+    // assembly defines a flow (showFlowSteps).
     QMenu* viewMenu = menuBar()->findChild<QMenu*>("viewMenu");
     if (!viewMenu) {
         viewMenu = menuBar()->addMenu("&View");
@@ -1695,52 +1668,16 @@ void MainWindow::setupNetGraphPanel()
     viewMenu->addAction(toggleNetGraph);
 }
 
-void MainWindow::populateFlowEngine()
+void MainWindow::showFlowSteps()
 {
-    if (!m_assembly || !m_flowEngine) {
-        if (m_flowPanel) {
-            m_flowPanel->set_flow_engine(nullptr);
-        }
-        if (m_flowPanelDock) m_flowPanelDock->hide();
-        return;
-    }
+    if (!m_flowPanel || !m_flowPanelDock) return;
 
-    m_flowEngine->clear_steps();
-
-    if (!m_assembly->has_flow()) {
-        m_flowPanel->set_flow_engine(nullptr);
-        if (m_flowPanelDock) m_flowPanelDock->hide();
-        return;
-    }
-
-    const FlowDefinition& def = m_assembly->flow_definition();
-
-    // The document holds only what its author declared. When it declared no
-    // working_directory, the effective one is the directory the .chiplet
-    // itself lives in; that default is resolved HERE, at the point of running,
-    // and deliberately never written back into the document.
-    std::string workingDir = def.working_directory;
-    if (workingDir.empty() && !m_currentFilePath.isEmpty()) {
-        workingDir = QFileInfo(m_currentFilePath).absolutePath().toStdString();
-    }
-    m_flowEngine->set_working_directory(workingDir);
-
-    for (const auto& [key, value] : def.environment) {
-        m_flowEngine->set_environment(key, value);
-    }
-
-    for (const auto& step : def.steps) {
-        m_flowEngine->add_step(step);
-    }
-
-    m_flowPanel->set_flow_engine(m_flowEngine);
-    // The assembly defines a real flow: reveal the panel (it has no menu toggle).
-    if (m_flowPanelDock) {
-        m_flowPanelDock->show();
-        m_flowPanelDock->raise();
-    }
-    qDebug() << "Loaded flow pipeline with"
-             << m_flowEngine->step_count() << "steps";
+    // Shown only when the assembly names steps (the panel has no menu toggle).
+    const std::vector<FlowStep> steps =
+        m_assembly ? m_assembly->flow_definition().steps : std::vector<FlowStep>{};
+    m_flowPanel->set_steps(steps);
+    m_flowPanelDock->setVisible(!steps.empty());
+    if (!steps.empty()) m_flowPanelDock->raise();
 }
 
 void MainWindow::setupAutoSave()

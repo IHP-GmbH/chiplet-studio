@@ -310,8 +310,20 @@ except Exception as e:
     sys.exit(1)
 
 print("")
+print("Test 14: The classes that started a flow's programs are gone...")
+try:
+    for name in ("FlowEngine", "FlowStep", "StepStatus"):
+        assert not hasattr(cs, name), name
+    print("  PASS")
+except Exception as e:
+    print(f"  FAIL: {e}")
+    import traceback
+    traceback.print_exc()
+    sys.exit(1)
+
+print("")
 print("=" * 50)
-print("All 13 tests passed!")
+print("All 14 tests passed!")
 print("=" * 50)
 EOF
 

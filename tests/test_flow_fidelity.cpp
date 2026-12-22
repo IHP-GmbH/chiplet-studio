@@ -138,11 +138,8 @@ TEST(FlowFidelity, AStepWithScriptAndNoToolKeepsItsScript)
         << "a step's script: was silently discarded on the round trip";
 }
 
-// Script-only step, live half. Save is not the only consumer: the flow panel's
-// Run button reaches build_program, which returned "" for a script-only step
-// and started a process with no program. This asserts on the model that such a
-// step names no program, which is the fact the engine now acts on.
-TEST(FlowFidelity, AScriptOnlyStepNamesNoProgramToRun)
+// The model carries a script-only step as declared and makes up no tool for it.
+TEST(FlowFidelity, AScriptOnlyStepIsCarriedWithNoTool)
 {
     const std::string src = slurp(fixture("with_flow.chiplet"));
     const std::string patched =
@@ -172,13 +169,13 @@ TEST(FlowFidelity, AScriptOnlyStepNamesNoProgramToRun)
     EXPECT_EQ(*steps[0].declared_script, "build.py");
     EXPECT_FALSE(steps[0].declared_tool.has_value());
 
-    // ...and the step is honestly unrunnable rather than silently running "".
-    EXPECT_FALSE(steps[0].program().has_value())
-        << "a script with no tool resolved to a program, so Run would start it";
+    // ...and no tool is made up for it.
+    EXPECT_TRUE(steps[0].interpreter.empty());
+    EXPECT_TRUE(steps[0].tool_path.empty());
 
     // The ordinary shape is unaffected.
-    EXPECT_TRUE(steps[1].program().has_value());
-    EXPECT_EQ(*steps[1].program(), "python3");
+    EXPECT_EQ(steps[1].interpreter, "python3");
+    EXPECT_EQ(steps[1].tool_path, "build.py");
 }
 
 // resolve_variables throws on an unresolvable reference, and
@@ -234,10 +231,10 @@ TEST(FlowFidelity, ADanglingFlowReferenceDoesNotMakeTheDocumentUnopenable)
 
 // The flow block is OPAQUE and host-specific: the format's schema
 // sets additionalProperties true and does not validate build steps, so a step
-// without an `id` is a legal document even though this host cannot run it.
+// without an `id` is a legal document even though Studio cannot read it.
 // FlowConfig::parse_step throws on a missing id, and that exception used to
-// reject the whole document. A block this host cannot interpret must degrade to
-// "no runnable flow", never to a document that will not open.
+// reject the whole document. A block Studio cannot interpret must degrade to
+// "no steps listed", never to a document that will not open.
 TEST(FlowFidelity, AStepWithoutAnIdDoesNotRejectTheDocument)
 {
     const std::string src = slurp(fixture("with_flow.chiplet"));
@@ -263,15 +260,15 @@ TEST(FlowFidelity, AStepWithoutAnIdDoesNotRejectTheDocument)
     catch (const std::exception& e) { threw = e.what(); }
 
     EXPECT_TRUE(threw.empty())
-        << "a legal document was rejected because this host cannot run its "
+        << "a legal document was rejected because Studio cannot read its "
            "flow: " << threw;
     ASSERT_TRUE(a != nullptr);
 
     // The assembly is intact...
     EXPECT_FALSE(a->components().empty()) << "the assembly did not survive";
-    // ...the flow is not runnable...
+    // ...no step is listed...
     EXPECT_FALSE(a->has_flow())
-        << "a flow this host could not parse is being offered as runnable";
+        << "a flow Studio could not parse is being listed";
     // ...and the block itself is preserved on the way back out.
     auto out =
         std::filesystem::temp_directory_path() / "flow_opaque_out.chiplet";
