@@ -230,7 +230,9 @@ PYBIND11_MODULE(chiplet_studio, m) {
             [](const ComponentHandle& h) { return h.ref().name(); },
             [](ComponentHandle& h, const std::string& name) { h.edit().set_name(name); })
         // None for a type this Studio does not handle: it is drawn as a die, but
-        // it is not one. type_name is the type as the file writes it.
+        // it is not one. type_name is the type as the file writes it. Unlike
+        // Interface below, type keeps its name: for such a component,
+        // `type == ComponentType.Die` is False, which is the right answer.
         .def_property_readonly("type", [](const ComponentHandle& h) -> std::optional<ComponentType> {
             if (h.ref().unmodelled_type()) return std::nullopt;
             return h.ref().type();

@@ -89,7 +89,9 @@ public:
         painter->setPen(QColor(60, 60, 60));
         QRectF typeRect(r.x(), r.y() + r.height() / 2 + 2, r.width(), r.height() / 2 - 6);
         painter->drawText(typeRect, Qt::AlignCenter,
-                          data(NetGraphPanel::ROLE_TYPE_LABEL).toString());
+                          QFontMetrics(typeFont).elidedText(
+                              data(NetGraphPanel::ROLE_TYPE_LABEL).toString(), Qt::ElideRight,
+                              static_cast<int>(typeRect.width())));
     }
 
     void setHighlighted(bool h)
