@@ -24,7 +24,6 @@ namespace YAML {
 namespace chiplet {
 
 class Assembly;
-class FlowEngine;
 struct FlowStep;
 
 class FlowConfig {
@@ -33,20 +32,7 @@ public:
     ~FlowConfig();
 
     /**
-     * Parse a flow section from YAML and populate a FlowEngine.
-     * Variables (${...}) are resolved against the Assembly at parse time.
-     * @throws ChipletFormatException on parse errors or unresolved variables
-     */
-    void parse_flow(const YAML::Node& node, const Assembly& assembly,
-                    FlowEngine& engine);
-
-    /**
-     * Write the flow configuration to a YAML emitter.
-     */
-    void write_flow(const FlowEngine& engine, YAML::Emitter& out);
-
-    /**
-     * Parse a flow section from YAML into a FlowDefinition (thread-safe, no QObject).
+     * Parse a flow section from YAML into a FlowDefinition.
      * Variables (${...}) are resolved against the Assembly at parse time.
      * @throws ChipletFormatException on parse errors or unresolved variables
      */

@@ -8,7 +8,6 @@
 
 #include "core/flow/FlowConfig.h"
 #include "core/flow/FlowDefinition.h"
-#include "core/flow/FlowEngine.h"
 #include "core/flow/FlowStep.h"
 #include "core/Assembly.h"
 #include "core/Component.h"
@@ -43,12 +42,14 @@ protected:
         return asm_;
     }
 
-    // Parse YAML into a FlowEngine, populating it via FlowConfig
-    void parse_yaml(const std::string& yaml_str, const Assembly& asm_,
-                    FlowEngine& engine) {
-        YAML::Node node = YAML::Load(yaml_str);
-        FlowConfig config;
-        config.parse_flow(node, asm_, engine);
+    FlowDefinition parse_yaml(const std::string& yaml_str, const Assembly& asm_) {
+        return FlowConfig().parse_flow_definition(YAML::Load(yaml_str), asm_);
+    }
+
+    static const FlowStep* find_step(const FlowDefinition& flow, const std::string& id) {
+        for (const auto& step : flow.steps)
+            if (step.id == id) return &step;
+        return nullptr;
     }
 };
 
@@ -69,11 +70,10 @@ steps:
     args: ["--flag"]
 )";
 
-    FlowEngine engine;
-    parse_yaml(yaml, *asm_, engine);
-    ASSERT_EQ(engine.step_count(), 2u);
+    const FlowDefinition flow = parse_yaml(yaml, *asm_);
+    ASSERT_EQ(flow.step_count(), 2u);
 
-    const FlowStep* a = engine.step("step_a");
+    const FlowStep* a = find_step(flow, "step_a");
     ASSERT_NE(a, nullptr);
     EXPECT_EQ(a->name, "Step A");
     EXPECT_EQ(a->tool_path, "/bin/echo");
@@ -82,7 +82,7 @@ steps:
     EXPECT_EQ(a->args[0], "hello");
     EXPECT_EQ(a->args[1], "world");
 
-    const FlowStep* b = engine.step("step_b");
+    const FlowStep* b = find_step(flow, "step_b");
     ASSERT_NE(b, nullptr);
     EXPECT_EQ(b->interpreter, "python3");
     EXPECT_EQ(b->tool_path, "run.py");
@@ -97,9 +97,8 @@ working_directory: /tmp/workdir
 steps: []
 )";
 
-    FlowEngine engine;
-    parse_yaml(yaml, *asm_, engine);
-    EXPECT_EQ(engine.working_directory(), "/tmp/workdir");
+    const FlowDefinition flow = parse_yaml(yaml, *asm_);
+    EXPECT_EQ(flow.working_directory, "/tmp/workdir");
 }
 
 TEST_F(FlowConfigTest, ParseEnvironment) {
@@ -111,9 +110,8 @@ environment:
 steps: []
 )";
 
-    FlowEngine engine;
-    parse_yaml(yaml, *asm_, engine);
-    auto env = engine.environment();
+    const FlowDefinition flow = parse_yaml(yaml, *asm_);
+    auto env = flow.environment;
     ASSERT_EQ(env.size(), 2u);
     EXPECT_EQ(env.at("PDK_ROOT"), "/opt/pdk");
     EXPECT_EQ(env.at("DEBUG"), "1");
@@ -130,9 +128,8 @@ steps:
     depends_on: [step_a]
 )";
 
-    FlowEngine engine;
-    parse_yaml(yaml, *asm_, engine);
-    const FlowStep* b = engine.step("step_b");
+    const FlowDefinition flow = parse_yaml(yaml, *asm_);
+    const FlowStep* b = find_step(flow, "step_b");
     ASSERT_NE(b, nullptr);
     ASSERT_EQ(b->depends_on.size(), 1u);
     EXPECT_EQ(b->depends_on[0], "step_a");
@@ -148,9 +145,8 @@ steps:
     output_files: [output.gds]
 )";
 
-    FlowEngine engine;
-    parse_yaml(yaml, *asm_, engine);
-    const FlowStep* s = engine.step("convert");
+    const FlowDefinition flow = parse_yaml(yaml, *asm_);
+    const FlowStep* s = find_step(flow, "convert");
     ASSERT_NE(s, nullptr);
     ASSERT_EQ(s->input_files.size(), 2u);
     EXPECT_EQ(s->input_files[0], "input.gds");
@@ -166,9 +162,8 @@ steps:
     tool: /bin/echo
 )";
 
-    FlowEngine engine;
-    parse_yaml(yaml, *asm_, engine);
-    EXPECT_EQ(engine.step("my_step")->name, "my_step");
+    const FlowDefinition flow = parse_yaml(yaml, *asm_);
+    EXPECT_EQ(find_step(flow, "my_step")->name, "my_step");
 }
 
 // -- Variable substitution --------------------------------------------------
@@ -182,9 +177,8 @@ steps:
     args: ["${assembly.name}", "${assembly.units}"]
 )";
 
-    FlowEngine engine;
-    parse_yaml(yaml, *asm_, engine);
-    const FlowStep* s = engine.step("test");
+    const FlowDefinition flow = parse_yaml(yaml, *asm_);
+    const FlowStep* s = find_step(flow, "test");
     ASSERT_EQ(s->args.size(), 2u);
     EXPECT_EQ(s->args[0], "TestDesign");
     EXPECT_EQ(s->args[1], "um");
@@ -199,9 +193,8 @@ steps:
     args: ["${component.die_0.layout_path}", "${component.die_0.name}"]
 )";
 
-    FlowEngine engine;
-    parse_yaml(yaml, *asm_, engine);
-    const FlowStep* s = engine.step("test");
+    const FlowDefinition flow = parse_yaml(yaml, *asm_);
+    const FlowStep* s = find_step(flow, "test");
     ASSERT_EQ(s->args.size(), 2u);
     EXPECT_EQ(s->args[0], "/path/to/die.gds");
     EXPECT_EQ(s->args[1], "MainDie");
@@ -216,9 +209,8 @@ steps:
     args: ["${technology.ihp.layer_properties_path}"]
 )";
 
-    FlowEngine engine;
-    parse_yaml(yaml, *asm_, engine);
-    const FlowStep* s = engine.step("test");
+    const FlowDefinition flow = parse_yaml(yaml, *asm_);
+    const FlowStep* s = find_step(flow, "test");
     ASSERT_EQ(s->args.size(), 1u);
     EXPECT_EQ(s->args[0], "/path/to/sg13g2.lyp");
 }
@@ -232,9 +224,8 @@ steps:
     args: ["${component.die_0.position.x}"]
 )";
 
-    FlowEngine engine;
-    parse_yaml(yaml, *asm_, engine);
-    const FlowStep* s = engine.step("test");
+    const FlowDefinition flow = parse_yaml(yaml, *asm_);
+    const FlowStep* s = find_step(flow, "test");
     ASSERT_EQ(s->args.size(), 1u);
     // std::to_string(100.0) produces "100.000000"
     EXPECT_EQ(s->args[0], "100.000000");
@@ -249,9 +240,8 @@ steps:
     script: "${component.die_0.layout_path}"
 )";
 
-    FlowEngine engine;
-    parse_yaml(yaml, *asm_, engine);
-    const FlowStep* s = engine.step("test");
+    const FlowDefinition flow = parse_yaml(yaml, *asm_);
+    const FlowStep* s = find_step(flow, "test");
     EXPECT_EQ(s->tool_path, "/path/to/die.gds");
     EXPECT_EQ(s->interpreter, "python3");
 }
@@ -265,9 +255,8 @@ steps:
     args: ["prefix_${assembly.name}_suffix"]
 )";
 
-    FlowEngine engine;
-    parse_yaml(yaml, *asm_, engine);
-    EXPECT_EQ(engine.step("test")->args[0], "prefix_TestDesign_suffix");
+    const FlowDefinition flow = parse_yaml(yaml, *asm_);
+    EXPECT_EQ(find_step(flow, "test")->args[0], "prefix_TestDesign_suffix");
 }
 
 TEST_F(FlowConfigTest, VarSubstitutionWorkingDir) {
@@ -277,9 +266,8 @@ working_directory: "/work/${assembly.name}"
 steps: []
 )";
 
-    FlowEngine engine;
-    parse_yaml(yaml, *asm_, engine);
-    EXPECT_EQ(engine.working_directory(), "/work/TestDesign");
+    const FlowDefinition flow = parse_yaml(yaml, *asm_);
+    EXPECT_EQ(flow.working_directory, "/work/TestDesign");
 }
 
 // -- Error cases ------------------------------------------------------------
@@ -293,8 +281,7 @@ steps:
     args: ["${component.nonexistent.layout_path}"]
 )";
 
-    FlowEngine engine;
-    EXPECT_THROW(parse_yaml(yaml, *asm_, engine), ChipletFormatException);
+    EXPECT_THROW(parse_yaml(yaml, *asm_), ChipletFormatException);
 }
 
 TEST_F(FlowConfigTest, UnresolvedTechnologyThrows) {
@@ -306,8 +293,7 @@ steps:
     args: ["${technology.unknown.dbu}"]
 )";
 
-    FlowEngine engine;
-    EXPECT_THROW(parse_yaml(yaml, *asm_, engine), ChipletFormatException);
+    EXPECT_THROW(parse_yaml(yaml, *asm_), ChipletFormatException);
 }
 
 TEST_F(FlowConfigTest, UnknownCategoryThrows) {
@@ -319,8 +305,7 @@ steps:
     args: ["${badcategory.foo.bar}"]
 )";
 
-    FlowEngine engine;
-    EXPECT_THROW(parse_yaml(yaml, *asm_, engine), ChipletFormatException);
+    EXPECT_THROW(parse_yaml(yaml, *asm_), ChipletFormatException);
 }
 
 TEST_F(FlowConfigTest, UnknownFieldThrows) {
@@ -332,8 +317,7 @@ steps:
     args: ["${component.die_0.nonexistent_field}"]
 )";
 
-    FlowEngine engine;
-    EXPECT_THROW(parse_yaml(yaml, *asm_, engine), ChipletFormatException);
+    EXPECT_THROW(parse_yaml(yaml, *asm_), ChipletFormatException);
 }
 
 TEST_F(FlowConfigTest, MissingIdThrows) {
@@ -344,8 +328,7 @@ steps:
     tool: /bin/echo
 )";
 
-    FlowEngine engine;
-    EXPECT_THROW(parse_yaml(yaml, *asm_, engine), ChipletFormatException);
+    EXPECT_THROW(parse_yaml(yaml, *asm_), ChipletFormatException);
 }
 
 TEST_F(FlowConfigTest, StepsNotSequenceThrows) {
@@ -355,8 +338,7 @@ steps:
   key: value
 )";
 
-    FlowEngine engine;
-    EXPECT_THROW(parse_yaml(yaml, *asm_, engine), ChipletFormatException);
+    EXPECT_THROW(parse_yaml(yaml, *asm_), ChipletFormatException);
 }
 
 // -- Tool/script mapping ----------------------------------------------------
@@ -371,9 +353,8 @@ steps:
     args: ["--flag"]
 )";
 
-    FlowEngine engine;
-    parse_yaml(yaml, *asm_, engine);
-    const FlowStep* s = engine.step("test");
+    const FlowDefinition flow = parse_yaml(yaml, *asm_);
+    const FlowStep* s = find_step(flow, "test");
     EXPECT_EQ(s->interpreter, "python3");
     EXPECT_EQ(s->tool_path, "my_script.py");
 }
@@ -387,72 +368,10 @@ steps:
     args: ["arg1"]
 )";
 
-    FlowEngine engine;
-    parse_yaml(yaml, *asm_, engine);
-    const FlowStep* s = engine.step("test");
+    const FlowDefinition flow = parse_yaml(yaml, *asm_);
+    const FlowStep* s = find_step(flow, "test");
     EXPECT_TRUE(s->interpreter.empty());
     EXPECT_EQ(s->tool_path, "/usr/bin/mytool");
-}
-
-// -- Round-trip test --------------------------------------------------------
-
-TEST_F(FlowConfigTest, WriteFlowRoundtrip) {
-    // Build engine manually
-    FlowEngine original;
-    original.set_working_directory("/tmp/test");
-    original.set_environment("KEY", "value");
-
-    FlowStep a;
-    a.id = "step_a";
-    a.name = "Step A";
-    a.interpreter = "python3";
-    a.tool_path = "script.py";
-    a.args = {"--input", "file.gds"};
-    a.depends_on = {};
-    original.add_step(a);
-
-    FlowStep b;
-    b.id = "step_b";
-    b.name = "step_b";  // same as id, should not be written
-    b.tool_path = "/bin/echo";
-    b.args = {"done"};
-    b.depends_on = {"step_a"};
-    original.add_step(b);
-
-    // Write to YAML
-    YAML::Emitter out;
-    out << YAML::BeginMap;
-    FlowConfig config;
-    config.write_flow(original, out);
-    out << YAML::EndMap;
-
-    // Parse back
-    YAML::Node root = YAML::Load(out.c_str());
-    ASSERT_TRUE(root["flow"]);
-
-    FlowEngine loaded;
-    auto asm_ = make_test_assembly();
-    config.parse_flow(root["flow"], *asm_, loaded);
-
-    // Compare
-    EXPECT_EQ(loaded.working_directory(), "/tmp/test");
-    EXPECT_EQ(loaded.environment().at("KEY"), "value");
-    ASSERT_EQ(loaded.step_count(), 2u);
-
-    const FlowStep* la = loaded.step("step_a");
-    ASSERT_NE(la, nullptr);
-    EXPECT_EQ(la->name, "Step A");
-    EXPECT_EQ(la->interpreter, "python3");
-    EXPECT_EQ(la->tool_path, "script.py");
-    ASSERT_EQ(la->args.size(), 2u);
-    EXPECT_EQ(la->args[0], "--input");
-    EXPECT_EQ(la->args[1], "file.gds");
-
-    const FlowStep* lb = loaded.step("step_b");
-    ASSERT_NE(lb, nullptr);
-    EXPECT_EQ(lb->tool_path, "/bin/echo");
-    ASSERT_EQ(lb->depends_on.size(), 1u);
-    EXPECT_EQ(lb->depends_on[0], "step_a");
 }
 
 // -- FlowDefinition tests ---------------------------------------------------
@@ -529,7 +448,11 @@ TEST_F(FlowConfigTest, WriteFlowDefinitionRoundtrip) {
     EXPECT_EQ(loaded.steps[0].id, "step_a");
     EXPECT_EQ(loaded.steps[0].interpreter, "python3");
     EXPECT_EQ(loaded.steps[0].tool_path, "script.py");
+    EXPECT_EQ(loaded.steps[0].name, "Step A");
+    EXPECT_EQ(loaded.steps[0].args, original.steps[0].args);
     EXPECT_EQ(loaded.steps[1].id, "step_b");
+    EXPECT_EQ(loaded.steps[1].name, "step_b");
+    EXPECT_EQ(loaded.steps[1].tool_path, "/bin/echo");
     ASSERT_EQ(loaded.steps[1].depends_on.size(), 1u);
     EXPECT_EQ(loaded.steps[1].depends_on[0], "step_a");
 }

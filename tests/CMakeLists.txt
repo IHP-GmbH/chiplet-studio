@@ -53,7 +53,6 @@ add_executable(chiplet_tests
     test_scene_minimap.cpp
     test_integration_final.cpp
     test_layer_stackup_blendergds.cpp
-    test_flow_engine.cpp
     test_flow_config.cpp
     test_render_mode.cpp
     test_flow_panel.cpp
@@ -169,7 +168,6 @@ target_sources(chiplet_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/src/view3d/ShaderProgram.cpp
     ${CMAKE_SOURCE_DIR}/src/view3d/FastShapesGL.cpp
     ${CMAKE_SOURCE_DIR}/src/view3d/AssemblyView.cpp
-    ${CMAKE_SOURCE_DIR}/src/core/flow/FlowEngine.cpp
     ${CMAKE_SOURCE_DIR}/src/core/flow/FlowConfig.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/FlowPanel.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/NetGraphPanel.cpp

@@ -14,8 +14,8 @@ shell in it with `run.sh` from your ADK-Tools clone, then open an assembly:
 chiplet-studio path/to/assembly.chiplet
 ```
 
-A `.chiplet` file's `flow:` block names programs that the Flow Pipeline panel
-runs when you start them. Open only files you trust.
+A `.chiplet` file's `flow:` block names the steps of a flow. Studio lists them
+and starts none of the programs they name.
 
 ## Documentation
 

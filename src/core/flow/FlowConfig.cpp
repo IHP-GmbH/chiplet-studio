@@ -7,7 +7,6 @@
 
 #include "FlowConfig.h"
 #include "FlowStep.h"
-#include "FlowEngine.h"
 #include "core/Assembly.h"
 #include "formats/ChipletFormat.h"  // ChipletFormatException
 #include "formats/YamlScalarEmit.h"
@@ -22,39 +21,6 @@ FlowConfig::FlowConfig() = default;
 FlowConfig::~FlowConfig() = default;
 
 // -- Parsing ----------------------------------------------------------------
-
-void FlowConfig::parse_flow(const YAML::Node& node, const Assembly& assembly,
-                            FlowEngine& engine)
-{
-    if (!node.IsMap()) {
-        throw ChipletFormatException("flow section must be a map", 0, "flow");
-    }
-
-    if (node["working_directory"]) {
-        std::string dir = resolve_variables(
-            node["working_directory"].as<std::string>(), assembly);
-        engine.set_working_directory(dir);
-    }
-
-    if (node["environment"] && node["environment"].IsMap()) {
-        for (const auto& item : node["environment"]) {
-            std::string key = item.first.as<std::string>();
-            std::string value = resolve_variables(
-                item.second.as<std::string>(), assembly);
-            engine.set_environment(key, value);
-        }
-    }
-
-    if (node["steps"]) {
-        if (!node["steps"].IsSequence()) {
-            throw ChipletFormatException(
-                "flow.steps must be a sequence", 0, "flow.steps");
-        }
-        for (const auto& stepNode : node["steps"]) {
-            engine.add_step(parse_step(stepNode, assembly));
-        }
-    }
-}
 
 FlowStep FlowConfig::parse_step(const YAML::Node& node,
                                  const Assembly& assembly)
@@ -76,9 +42,10 @@ FlowStep FlowConfig::parse_step(const YAML::Node& node,
         step.name = node["name"].as<std::string>();
     }
 
-    // Record the keys the author actually wrote, then derive the runtime view
-    // from them. Reading `script:` only inside `if (node["tool"])` is what used
-    // to drop a script-only step's program entirely (see FlowStep.h).
+    // Record the keys the author actually wrote, then derive tool_path and
+    // interpreter from them. Reading `script:` only inside `if (node["tool"])`
+    // is what used to drop a script-only step's program entirely (see
+    // FlowStep.h).
     if (node["tool"]) {
         step.declared_tool = resolve_variables(
             node["tool"].as<std::string>(), assembly);
@@ -91,8 +58,8 @@ FlowStep FlowConfig::parse_step(const YAML::Node& node,
     // tool/script mapping:
     //   tool + script -> interpreter = tool, tool_path = script
     //   tool only     -> interpreter = "", tool_path = tool
-    //   script only   -> neither; step.program() is nullopt and the engine
-    //                    refuses to run it rather than starting "".
+    //   script only   -> neither: running the script as its own program would
+    //                    assume a shebang and an exec bit nobody promised.
     if (step.declared_tool && step.declared_script) {
         step.interpreter = *step.declared_tool;
         step.tool_path = *step.declared_script;
@@ -307,34 +274,6 @@ void FlowConfig::write_step(const FlowStep& step, YAML::Emitter& out)
             << YAML::Flow << YAML::BeginSeq;
         for (const auto& dep : step.depends_on) {
             out << ps(dep);
-        }
-        out << YAML::EndSeq;
-    }
-
-    out << YAML::EndMap;
-}
-
-void FlowConfig::write_flow(const FlowEngine& engine, YAML::Emitter& out)
-{
-    out << YAML::Key << "flow" << YAML::Value << YAML::BeginMap;
-
-    if (!engine.working_directory().empty()) {
-        out << YAML::Key << "working_directory"
-            << YAML::Value << ps(engine.working_directory());
-    }
-
-    if (!engine.environment().empty()) {
-        out << YAML::Key << "environment" << YAML::Value << YAML::BeginMap;
-        for (const auto& [key, value] : engine.environment()) {
-            out << YAML::Key << ps(key) << YAML::Value << ps(value);
-        }
-        out << YAML::EndMap;
-    }
-
-    if (engine.step_count() > 0) {
-        out << YAML::Key << "steps" << YAML::Value << YAML::BeginSeq;
-        for (const auto& step : engine.steps()) {
-            write_step(step, out);
         }
         out << YAML::EndSeq;
     }

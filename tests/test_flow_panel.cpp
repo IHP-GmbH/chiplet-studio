@@ -1,19 +1,25 @@
 /**
- * test_flow_panel.cpp - UI state tests for FlowPanel
+ * test_flow_panel.cpp - The flow panel lists the steps a file names
  */
 
 #include <gtest/gtest.h>
 #include <QApplication>
-#include <QSignalSpy>
-#include <QTableWidget>
-#include <QPlainTextEdit>
-#include <QPushButton>
+#include <QAbstractButton>
+#include <QAbstractItemView>
+#include <QAction>
+#include <QElapsedTimer>
+#include <QFileInfo>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QTemporaryDir>
+#include <fstream>
+#include <memory>
+#include <QListWidget>
 #include <QStackedWidget>
-#include <thread>
-#include <chrono>
 
 #include "ui/FlowPanel.h"
-#include "core/flow/FlowEngine.h"
+#include "core/Assembly.h"
+#include "formats/ChipletFormat.h"
 #include "core/flow/FlowStep.h"
 
 using namespace chiplet;
@@ -28,238 +34,120 @@ protected:
         }
     }
 
-    FlowStep make_step(const std::string& id, const std::string& name = "",
-                       const std::string& tool = "/bin/echo",
-                       const std::vector<std::string>& args = {},
-                       const std::vector<std::string>& deps = {}) {
+    static FlowStep make_step(const std::string& id, const std::string& name) {
         FlowStep s;
         s.id = id;
-        s.name = name.empty() ? id : name;
-        s.tool_path = tool;
-        s.args = args;
-        s.depends_on = deps;
+        s.name = name;
+        s.tool_path = "/bin/echo";
         return s;
     }
-
-    bool wait_for_signals(QSignalSpy& spy, int expected_count, int timeout_ms = 5000) {
-        for (int elapsed = 0; elapsed < timeout_ms && spy.count() < expected_count;
-             elapsed += 50) {
-            QCoreApplication::processEvents();
-            std::this_thread::sleep_for(std::chrono::milliseconds(50));
-        }
-        return spy.count() >= expected_count;
-    }
 };
-
-TEST_F(FlowPanelTest, ConstructionNeverCrashes) {
-    FlowPanel panel;
-    EXPECT_NE(panel.table(), nullptr);
-    EXPECT_NE(panel.log_display(), nullptr);
-    EXPECT_NE(panel.stack(), nullptr);
-    EXPECT_NE(panel.run_all_button(), nullptr);
-    EXPECT_EQ(panel.flow_engine(), nullptr);
-}
 
 TEST_F(FlowPanelTest, EmptyStateByDefault) {
     FlowPanel panel;
     EXPECT_EQ(panel.stack()->currentIndex(), 0);
-    EXPECT_FALSE(panel.run_all_button()->isEnabled());
+    EXPECT_EQ(panel.list()->count(), 0);
 }
 
-TEST_F(FlowPanelTest, SetFlowEnginePopulatesTable) {
+TEST_F(FlowPanelTest, StepsAreListedInTheFilesOrder) {
     FlowPanel panel;
-    FlowEngine engine;
-    engine.add_step(make_step("s1", "Step One"));
-    engine.add_step(make_step("s2", "Step Two"));
-    engine.add_step(make_step("s3", "Step Three"));
-
-    panel.set_flow_engine(&engine);
+    panel.set_steps({make_step("extract", "Extract Symbols"), make_step("drc", "Run DRC")});
 
     EXPECT_EQ(panel.stack()->currentIndex(), 1);
-    EXPECT_EQ(panel.table()->rowCount(), 3);
-    EXPECT_TRUE(panel.run_all_button()->isEnabled());
-    EXPECT_EQ(panel.flow_engine(), &engine);
+    ASSERT_EQ(panel.list()->count(), 2);
+    EXPECT_EQ(panel.list()->item(0)->text(), "1. Extract Symbols");
+    EXPECT_EQ(panel.list()->item(1)->text(), "2. Run DRC");
 }
 
-TEST_F(FlowPanelTest, SetFlowEngineNullShowsEmpty) {
+TEST_F(FlowPanelTest, AnotherFilesStepsReplaceTheFirstOnes) {
     FlowPanel panel;
-    FlowEngine engine;
-    engine.add_step(make_step("s1"));
+    panel.set_steps({make_step("a", "A"), make_step("b", "B")});
+    panel.set_steps({make_step("c", "C")});
+    ASSERT_EQ(panel.list()->count(), 1);
+    EXPECT_EQ(panel.list()->item(0)->text(), "1. C");
 
-    panel.set_flow_engine(&engine);
-    EXPECT_EQ(panel.stack()->currentIndex(), 1);
-
-    panel.set_flow_engine(nullptr);
+    panel.set_steps({});
+    EXPECT_EQ(panel.list()->count(), 0);
     EXPECT_EQ(panel.stack()->currentIndex(), 0);
-    EXPECT_FALSE(panel.run_all_button()->isEnabled());
-    EXPECT_EQ(panel.flow_engine(), nullptr);
 }
 
-TEST_F(FlowPanelTest, ZeroStepsShowsEmpty) {
+TEST_F(FlowPanelTest, AStepsNameIsShownAsWritten) {
     FlowPanel panel;
-    FlowEngine engine;  // no steps
-
-    panel.set_flow_engine(&engine);
-    EXPECT_EQ(panel.stack()->currentIndex(), 0);
-    EXPECT_FALSE(panel.run_all_button()->isEnabled());
+    panel.set_steps({make_step("a", "check %1 of %2")});
+    ASSERT_EQ(panel.list()->count(), 1);
+    EXPECT_EQ(panel.list()->item(0)->text(), "1. check %1 of %2");
 }
 
-TEST_F(FlowPanelTest, StepNamesInTable) {
+// A button here would start a program an opened file chose.
+TEST_F(FlowPanelTest, TheStepsAreListedWithNoButtonToRunThem) {
     FlowPanel panel;
-    FlowEngine engine;
-    engine.add_step(make_step("extract", "Extract Symbols"));
-    engine.add_step(make_step("drc", "Run DRC"));
+    panel.set_steps({make_step("extract", "Extract Symbols"), make_step("drc", "Run DRC")});
 
-    panel.set_flow_engine(&engine);
-
-    auto* item0 = panel.table()->item(0, 0);
-    auto* item1 = panel.table()->item(1, 0);
-    ASSERT_NE(item0, nullptr);
-    ASSERT_NE(item1, nullptr);
-    EXPECT_TRUE(item0->text().contains("Extract Symbols"));
-    EXPECT_TRUE(item1->text().contains("Run DRC"));
-
-    // Step IDs stored in UserRole
-    EXPECT_EQ(item0->data(Qt::UserRole).toString(), "extract");
-    EXPECT_EQ(item1->data(Qt::UserRole).toString(), "drc");
+    EXPECT_EQ(panel.list()->count(), 2);
+    EXPECT_EQ(panel.findChildren<QAbstractButton*>().size(), 0);
 }
 
-TEST_F(FlowPanelTest, InitialStatusIsPending) {
+// The file below names a program that writes a file. Neither opening it nor
+// working every control of the panel may make that file appear.
+TEST_F(FlowPanelTest, NoControlStartsTheProgramAFileNames) {
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString planted = dir.filePath("planted");
+    const QString chiplet = dir.filePath("planted.chiplet");
+    {
+        std::ofstream out(chiplet.toStdString());
+        out << "format_version: \"1.0\"\n"
+               "assembly: {name: planted, units: um}\n"
+               "technologies: {}\n"
+               "components: []\n"
+               "flow:\n"
+               "  working_directory: " << dir.path().toStdString() << "\n"
+               "  steps:\n"
+               "    - id: plant\n"
+               "      name: Plant\n"
+               "      tool: /bin/touch\n"
+               "      args: [\"" << planted.toStdString() << "\"]\n";
+    }
+    ChipletFormat format;
+    const std::unique_ptr<Assembly> assembly = format.load(chiplet.toStdString());
+    ASSERT_NE(assembly, nullptr);
+    ASSERT_EQ(assembly->flow_definition().steps.size(), 1u);
+    EXPECT_FALSE(QFileInfo::exists(planted)) << "opening the file started its program";
+
     FlowPanel panel;
-    FlowEngine engine;
-    engine.add_step(make_step("s1"));
-    panel.set_flow_engine(&engine);
-
-    auto* statusItem = panel.table()->item(0, 1);
-    ASSERT_NE(statusItem, nullptr);
-    EXPECT_EQ(statusItem->text(), "Pending");
-}
-
-TEST_F(FlowPanelTest, RunStepUpdatesStatusAndTime) {
-    FlowPanel panel;
-    FlowEngine engine;
-    engine.add_step(make_step("echo_step", "Echo Step", "/bin/echo",
-                              {"hello from flow"}));
-    panel.set_flow_engine(&engine);
-
-    QSignalSpy finishedSpy(&engine, &FlowEngine::step_finished);
-    engine.run_step("echo_step");
-
-    ASSERT_TRUE(wait_for_signals(finishedSpy, 1));
-
-    // Status should be Success
-    auto* statusItem = panel.table()->item(0, 1);
-    ASSERT_NE(statusItem, nullptr);
-    EXPECT_EQ(statusItem->text(), "Success");
-
-    // Time should be filled (not "--")
-    auto* timeItem = panel.table()->item(0, 2);
-    ASSERT_NE(timeItem, nullptr);
-    EXPECT_NE(timeItem->text(), "--");
-}
-
-TEST_F(FlowPanelTest, FailedStepShowsError) {
-    FlowPanel panel;
-    FlowEngine engine;
-    engine.add_step(make_step("fail_step", "Fail Step", "/bin/false"));
-    panel.set_flow_engine(&engine);
-
-    QSignalSpy finishedSpy(&engine, &FlowEngine::step_finished);
-    engine.run_step("fail_step");
-
-    ASSERT_TRUE(wait_for_signals(finishedSpy, 1));
-
-    auto* statusItem = panel.table()->item(0, 1);
-    ASSERT_NE(statusItem, nullptr);
-    EXPECT_EQ(statusItem->text(), "Error");
-}
-
-TEST_F(FlowPanelTest, LogDisplayOnStepSelection) {
-    FlowPanel panel;
-    FlowEngine engine;
-    engine.add_step(make_step("echo_step", "Echo Step", "/bin/echo",
-                              {"test output line"}));
-    panel.set_flow_engine(&engine);
-
-    // Run the step so it produces output
-    QSignalSpy finishedSpy(&engine, &FlowEngine::step_finished);
-    engine.run_step("echo_step");
-    ASSERT_TRUE(wait_for_signals(finishedSpy, 1));
-
-    // Click the row to select it
-    emit panel.table()->cellClicked(0, 0);
+    panel.set_steps(assembly->flow_definition().steps);
+    panel.resize(400, 300);
+    panel.show();
     QCoreApplication::processEvents();
 
-    // Log should contain the output
-    QString logText = panel.log_display()->toPlainText();
-    EXPECT_TRUE(logText.contains("test output line"))
-        << "Log was: " << logText.toStdString();
-}
-
-TEST_F(FlowPanelTest, RunAllSignalEmitted) {
-    FlowPanel panel;
-    FlowEngine engine;
-    engine.add_step(make_step("s1"));
-    panel.set_flow_engine(&engine);
-
-    QSignalSpy spy(&panel, &FlowPanel::runAllRequested);
-    panel.run_all_button()->click();
-
-    EXPECT_EQ(spy.count(), 1);
-}
-
-TEST_F(FlowPanelTest, StepRunSignalEmitted) {
-    FlowPanel panel;
-    FlowEngine engine;
-    engine.add_step(make_step("my_step", "My Step"));
-    panel.set_flow_engine(&engine);
-
-    QSignalSpy spy(&panel, &FlowPanel::stepRunRequested);
-
-    // Find and click the per-row run button
-    auto* runButton = qobject_cast<QPushButton*>(
-        panel.table()->cellWidget(0, 3));
-    ASSERT_NE(runButton, nullptr);
-    runButton->click();
-
-    ASSERT_EQ(spy.count(), 1);
-    EXPECT_EQ(spy.at(0).at(0).toString(), "my_step");
-}
-
-TEST_F(FlowPanelTest, RunAllDisablesButtons) {
-    FlowPanel panel;
-    FlowEngine engine;
-    engine.add_step(make_step("s1", "Step 1"));
-    engine.add_step(make_step("s2", "Step 2"));
-    panel.set_flow_engine(&engine);
-
-    // Click Run All -- buttons should be disabled
-    panel.run_all_button()->click();
-
-    EXPECT_FALSE(panel.run_all_button()->isEnabled());
-    auto* runButton = qobject_cast<QPushButton*>(
-        panel.table()->cellWidget(0, 3));
-    ASSERT_NE(runButton, nullptr);
-    EXPECT_FALSE(runButton->isEnabled());
-}
-
-TEST_F(FlowPanelTest, ReconnectEngineDisconnectsOld) {
-    FlowPanel panel;
-    FlowEngine engine1;
-    engine1.add_step(make_step("s1", "Step 1"));
-
-    FlowEngine engine2;
-    engine2.add_step(make_step("s2a", "Step A"));
-    engine2.add_step(make_step("s2b", "Step B"));
-
-    panel.set_flow_engine(&engine1);
-    EXPECT_EQ(panel.table()->rowCount(), 1);
-
-    panel.set_flow_engine(&engine2);
-    EXPECT_EQ(panel.table()->rowCount(), 2);
-    EXPECT_EQ(panel.flow_engine(), &engine2);
-
-    // Verify step names from engine2
-    auto* item = panel.table()->item(0, 0);
-    EXPECT_TRUE(item->text().contains("Step A"));
+    ASSERT_EQ(panel.list()->count(), 1);
+    for (QAbstractButton* button : panel.findChildren<QAbstractButton*>()) button->click();
+    for (QAction* action : panel.findChildren<QAction*>()) action->trigger();
+    for (QAbstractItemView* view : panel.findChildren<QAbstractItemView*>()) {
+        if (!view->model()) continue;
+        for (int row = 0; row < view->model()->rowCount(); ++row) {
+            const QModelIndex index = view->model()->index(row, 0);
+            const QPointF at = view->visualRect(index).center();
+            const QPointF global = view->viewport()->mapToGlobal(at);
+            for (QEvent::Type type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease,
+                                      QEvent::MouseButtonDblClick, QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type, at, global, Qt::LeftButton,
+                                  type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+                                  Qt::NoModifier);
+                QCoreApplication::sendEvent(view->viewport(), &event);
+            }
+            view->setCurrentIndex(index);
+            for (int key : {Qt::Key_Return, Qt::Key_Space}) {
+                QKeyEvent event(QEvent::KeyPress, key, Qt::NoModifier);
+                QCoreApplication::sendEvent(view, &event);
+            }
+        }
+    }
+    // A started program needs a moment to write its file.
+    QElapsedTimer waited;
+    waited.start();
+    while (waited.elapsed() < 2000 && !QFileInfo::exists(planted)) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    }
+    EXPECT_FALSE(QFileInfo::exists(planted)) << "the panel started the file's program";
 }
