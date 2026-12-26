@@ -21,6 +21,9 @@ enable_testing()
 add_executable(chiplet_tests
     test_main.cpp  # Custom main with early Python initialization
     test_chiplet_format.cpp
+    test_unfinished_design.cpp
+    test_view_only_open.cpp
+    test_unmodelled_type_open.cpp
     test_document_preservation.cpp
     test_recovery_checkpoint.cpp
     test_recovery_dialog.cpp
@@ -50,7 +53,6 @@ add_executable(chiplet_tests
     test_scene_minimap.cpp
     test_integration_final.cpp
     test_layer_stackup_blendergds.cpp
-    test_flow_engine.cpp
     test_flow_config.cpp
     test_render_mode.cpp
     test_flow_panel.cpp
@@ -152,6 +154,7 @@ target_sources(chiplet_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/src/ui/PropertiesPanel.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/DrillDownPanel.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/ViewingNotesBar.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/UnfinishedDesignBanner.cpp
     ${CMAKE_SOURCE_DIR}/src/scripting/ScriptEngine.cpp
     ${CMAKE_SOURCE_DIR}/src/view3d/LayerMeshBuilder.cpp
     ${CMAKE_SOURCE_DIR}/src/view3d/GDSLayerExtractor.cpp
@@ -165,7 +168,6 @@ target_sources(chiplet_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/src/view3d/ShaderProgram.cpp
     ${CMAKE_SOURCE_DIR}/src/view3d/FastShapesGL.cpp
     ${CMAKE_SOURCE_DIR}/src/view3d/AssemblyView.cpp
-    ${CMAKE_SOURCE_DIR}/src/core/flow/FlowEngine.cpp
     ${CMAKE_SOURCE_DIR}/src/core/flow/FlowConfig.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/FlowPanel.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/NetGraphPanel.cpp

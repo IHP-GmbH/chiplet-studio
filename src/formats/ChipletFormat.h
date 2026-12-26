@@ -86,6 +86,21 @@ private:
     FailureKind m_kind;
 };
 
+// What load() does with a design the flow wrote before its last step
+// (_metadata.finalize_required: true).
+enum class UnfinishedDesign {
+    Refuse,          // throw, naming the command that finishes it
+    OpenReadOnly,    // load it; its persistence says read_only() and saves refuse
+};
+
+// Whether load() opens a design for editing or to view only. A design opened
+// view only is read_only() and every save of it is refused, as an unfinished
+// one is; a run hands Studio a design derived from a source file this way.
+enum class OpenAs {
+    Editable,
+    ViewOnly,
+};
+
 /**
  * ChipletFormat handles reading and writing .chiplet files.
  * Throws ChipletFormatException on errors.
@@ -105,7 +120,9 @@ public:
      * @return Assembly
      * @throws ChipletFormatException on parse error
      */
-    std::unique_ptr<Assembly> load(const string_type& path);
+    std::unique_ptr<Assembly> load(const string_type& path,
+        UnfinishedDesign unfinished = UnfinishedDesign::Refuse,
+        OpenAs openAs = OpenAs::Editable);
 
     /**
      * Save an assembly to a .chiplet file.
@@ -122,6 +139,11 @@ public:
     // authorized without a matching expected baseline, unless the path is new.
     [[nodiscard]] SaveReceipt save_snapshot(const Assembly& assembly,
         const string_type& path, const SaveRequest& request);
+    // Makes the design view only, as a load with OpenAs::ViewOnly does. Studio
+    // uses it for a recovery installed in a Studio started with --view-only,
+    // whatever the checkpoint says.
+    static void make_view_only(Assembly& assembly);
+
     // Complete current-state checkpoint plus ORIGINAL source and independent
     // I/O receipts. Does not restore undo history or rebase relative assets.
     // Checkpoint storage is trusted local recovery input: canonical encoding

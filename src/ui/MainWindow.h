@@ -16,6 +16,7 @@
 #include "core/Assembly.h"
 #include "core/CommandProcessor.h"
 #include "core/RecoveryCheckpoint.h"
+#include "formats/ChipletFormat.h"
 
 class QToolBar;
 class QAction;
@@ -39,10 +40,10 @@ class KLayout2DView;
 class DrillDownPanel;
 class ScriptConsole;
 class ScriptEngine;
-class FlowEngine;
 class FlowPanel;
 class NetGraphPanel;
 class ViewingNotesBar;
+class UnfinishedDesignBanner;
 
 /**
  * MainWindow is the main application window.
@@ -63,7 +64,11 @@ public:
     /**
      * Open a .chiplet file programmatically (for CLI argument support).
      */
-    void openFile(const QString& path);
+    void openFile(const QString& path, OpenAs openAs = OpenAs::Editable);
+    // Started with --view-only: every design this window opens, reloads or
+    // recovers is view only. A new design (File > New) is not: it is made here,
+    // not derived from a source file by a run.
+    void setViewOnlySession() { m_viewOnlySession = true; }
 
 signals:
     /**
@@ -113,6 +118,10 @@ protected:
     bool eventFilter(QObject* obj, QEvent* event) override;
 
 private:
+    // A design the flow wrote before its last step is opened read-only: the
+    // banner says so, Save and Save As are off and nothing auto-saves it.
+    // Called whenever a document is installed.
+    void applyDocumentReadOnly();
     void setupMenus();
     void setupPanels();
     void setupViewModeToolbar();
@@ -123,7 +132,7 @@ private:
     void setupScriptConsole();
     void setupFlowPanel();
     void setupNetGraphPanel();
-    void populateFlowEngine();
+    void showFlowSteps();
 
     std::unique_ptr<Assembly> m_assembly;
     HierarchyPanel* m_hierarchyPanel = nullptr;
@@ -133,6 +142,10 @@ private:
 
     // What the views could not show as the file asks (above the 3D view).
     ViewingNotesBar* m_viewingNotesBar = nullptr;
+    UnfinishedDesignBanner* m_unfinishedBanner = nullptr;
+    QAction* m_saveAction = nullptr;
+    QAction* m_saveAsAction = nullptr;
+    bool m_viewOnlySession = false;
     void refreshViewingNotes();
     // View > Show Fill: one switch for fill in both views, off at every open.
     QAction* m_showFillAction = nullptr;
@@ -160,7 +173,6 @@ private:
     QDockWidget* m_scriptConsoleDock = nullptr;
 
     // Flow pipeline
-    FlowEngine* m_flowEngine = nullptr;
     FlowPanel* m_flowPanel = nullptr;
     QDockWidget* m_flowPanelDock = nullptr;
 

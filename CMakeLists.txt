@@ -145,7 +145,6 @@ set(CORE_SOURCES
 )
 
 set(FLOW_SOURCES
-    src/core/flow/FlowEngine.cpp
     src/core/flow/FlowConfig.cpp
 )
 
@@ -201,6 +200,7 @@ set(UI_SOURCES
     src/ui/PropertiesPanel.cpp
     src/ui/DrillDownPanel.cpp
     src/ui/ViewingNotesBar.cpp
+    src/ui/UnfinishedDesignBanner.cpp
     src/ui/ComponentStyle.cpp
     src/ui/UnitConverter.cpp
     src/ui/CrashRecoveryDialog.cpp

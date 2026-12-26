@@ -5,8 +5,8 @@
 
 Chiplet Studio shows a chiplet assembly described by a `.chiplet` file. It draws
 the assembly in 3D, opens each die's GDS or OASIS layout in 2D through KLayout,
-runs the build steps the file defines, and can be driven from an embedded
-Python console.
+lists the steps of the file's `flow:` block, and has an embedded Python
+console.
 
 It is alpha software. It runs no DRC, LVS or fabrication check, and the
 thicknesses in its 3D view are for display. The `.chiplet` format itself is

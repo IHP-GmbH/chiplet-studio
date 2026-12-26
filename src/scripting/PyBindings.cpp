@@ -17,11 +17,11 @@
 #include <pybind11/operators.h>
 
 #include "core/Assembly.h"
+#include "core/EditGuard.h"
+#include "core/OneLine.h"
 #include "core/Component.h"
 #include "core/Technology.h"
 #include "core/Interface.h"
-#include "core/flow/FlowStep.h"
-#include "core/flow/FlowEngine.h"
 #include "formats/ChipletFormat.h"
 #include "formats/ChipletSynth.h"
 
@@ -65,6 +65,8 @@ struct AssemblyHandle {
             "Assembly is no longer valid (it was closed or replaced)");
     }
     Assembly& ref() const { return *get(); }
+    // For a change: refused when the design is read-only.
+    Assembly& edit() const { require_editable(ref()); return ref(); }
 };
 
 struct ComponentHandle {
@@ -84,6 +86,8 @@ struct ComponentHandle {
         }
         return *c;
     }
+    // For a change: refused when the design is read-only.
+    Component& edit() const { require_editable(*assembly()); return ref(); }
 };
 
 ComponentHandle makeComponentHandle(const AssemblyHandle& a, const std::string& id) {
@@ -222,8 +226,18 @@ PYBIND11_MODULE(chiplet_studio, m) {
         .def_property_readonly("id", [](const ComponentHandle& h) { return h.ref().id(); })
         .def_property("name",
             [](const ComponentHandle& h) { return h.ref().name(); },
-            [](ComponentHandle& h, const std::string& name) { h.ref().set_name(name); })
-        .def_property_readonly("type", [](const ComponentHandle& h) { return h.ref().type(); })
+            [](ComponentHandle& h, const std::string& name) { h.edit().set_name(name); })
+        // None for a type this Studio does not handle: it is drawn as a die, but
+        // it is not one. type_name is the type as the file writes it. Unlike
+        // Interface below, type keeps its name: for such a component,
+        // `type == ComponentType.Die` is False, which is the right answer.
+        .def_property_readonly("type", [](const ComponentHandle& h) -> std::optional<ComponentType> {
+            if (h.ref().unmodelled_type()) return std::nullopt;
+            return h.ref().type();
+        })
+        .def_property_readonly("type_name", [](const ComponentHandle& h) {
+            return h.ref().unmodelled_type().value_or(component_type_to_string(h.ref().type()));
+        })
         .def_property_readonly("technology", [](const ComponentHandle& h) { return h.ref().technology(); })
         .def_property_readonly("layout_path", [](const ComponentHandle& h) { return h.ref().layout_path(); })
         .def_property_readonly("top_cell", [](const ComponentHandle& h) { return h.ref().top_cell(); })
@@ -243,11 +257,11 @@ PYBIND11_MODULE(chiplet_studio, m) {
         .def("metadata", [](const ComponentHandle& h, const std::string& key) { return h.ref().metadata(key); },
              py::arg("key"))
         .def("set_metadata", [](ComponentHandle& h, const std::string& key, const std::string& value) {
-            h.ref().set_metadata(key, value);
+            h.edit().set_metadata(key, value);
         }, py::arg("key"), py::arg("value"))
         // Move method - direct modification (for standalone Python module)
         .def("move", [](ComponentHandle& h, double dx, double dy, double dz) {
-            Component& c = h.ref();
+            Component& c = h.edit();
             Position3D pos = c.position();
             pos.x += dx;
             pos.y += dy;
@@ -260,15 +274,17 @@ PYBIND11_MODULE(chiplet_studio, m) {
             pos.x = x;
             pos.y = y;
             pos.z = z;
-            h.ref().set_position(pos);
+            h.edit().set_position(pos);
         }, py::arg("x"), py::arg("y"), py::arg("z"),
            "Set absolute position")
         .def("set_technology", [](ComponentHandle& h, const std::string& techId) {
-            h.ref().set_technology(techId);
+            h.edit().set_technology(techId);
         }, py::arg("tech_id"),
              "Set the technology ID for this component")
         .def("__repr__", [](const ComponentHandle& h) {
             const Component& c = h.ref();
+            if (const auto& type = c.unmodelled_type())
+                return "<Component '" + c.id() + "' type='" + cut_short(one_line(*type)) + "'>";
             std::string typeStr;
             switch (c.type()) {
                 case ComponentType::Die: typeStr = "Die"; break;
@@ -300,13 +316,13 @@ PYBIND11_MODULE(chiplet_studio, m) {
         }))
         .def_property("name",
             [](const AssemblyHandle& h) { return h.ref().name(); },
-            [](AssemblyHandle& h, const std::string& name) { h.ref().set_name(name); })
+            [](AssemblyHandle& h, const std::string& name) { h.edit().set_name(name); })
         .def_property("description",
             [](const AssemblyHandle& h) { return h.ref().description(); },
-            [](AssemblyHandle& h, const std::string& desc) { h.ref().set_description(desc); })
+            [](AssemblyHandle& h, const std::string& desc) { h.edit().set_description(desc); })
         .def_property("author",
             [](const AssemblyHandle& h) { return h.ref().author(); },
-            [](AssemblyHandle& h, const std::string& author) { h.ref().set_author(author); })
+            [](AssemblyHandle& h, const std::string& author) { h.edit().set_author(author); })
         .def_property_readonly("units", [](const AssemblyHandle& h) { return h.ref().units(); })
         // Component access
         .def("component", [](const AssemblyHandle& h, const std::string& id) -> py::object {
@@ -375,13 +391,13 @@ PYBIND11_MODULE(chiplet_studio, m) {
             dims.thickness = thickness;
             comp->set_dimensions(dims);
 
-            h.ref().add_component(std::move(comp));
+            h.edit().add_component(std::move(comp));
             return makeComponentHandle(h, id);
         }, py::arg("id"), py::arg("type"), py::arg("width") = 1000.0,
            py::arg("height") = 1000.0, py::arg("thickness") = 100.0,
            "Create a new component and add it to the assembly")
         .def("remove_component", [](AssemblyHandle& h, const std::string& id) {
-            return h.ref().remove_component(id);
+            return h.edit().remove_component(id);
         }, py::arg("id"), "Remove a component by ID")
         // Validation
         .def("is_valid", [](const AssemblyHandle& h) { return h.ref().is_valid(); })
@@ -453,69 +469,6 @@ PYBIND11_MODULE(chiplet_studio, m) {
             // informative rather than a hole.
             return "<Interface '" + h.ref().id() + "' type='" +
                    h.ref().type().declared() + "'>";
-        });
-
-    // StepStatus enum
-    py::enum_<StepStatus>(m, "StepStatus")
-        .value("Pending", StepStatus::Pending)
-        .value("Running", StepStatus::Running)
-        .value("Success", StepStatus::Success)
-        .value("Error", StepStatus::Error)
-        .value("Skipped", StepStatus::Skipped)
-        .export_values();
-
-    // FlowStep struct
-    py::class_<FlowStep>(m, "FlowStep")
-        .def(py::init<>())
-        .def_readwrite("id", &FlowStep::id)
-        .def_readwrite("name", &FlowStep::name)
-        .def_readwrite("tool_path", &FlowStep::tool_path)
-        .def_readwrite("interpreter", &FlowStep::interpreter)
-        .def_readwrite("args", &FlowStep::args)
-        .def_readwrite("input_files", &FlowStep::input_files)
-        .def_readwrite("output_files", &FlowStep::output_files)
-        .def_readwrite("depends_on", &FlowStep::depends_on)
-        .def_property("status",
-            [](const FlowStep& s) { return step_status_to_string(s.status); },
-            [](FlowStep& s, const std::string& v) { s.status = step_status_from_string(v); })
-        .def_property_readonly("exit_code", [](const FlowStep& s) { return s.exit_code; })
-        .def_property_readonly("log", [](const FlowStep& s) { return s.log; })
-        .def("__repr__", [](const FlowStep& s) {
-            return "<FlowStep '" + s.id + "' status=" + step_status_to_string(s.status) + ">";
-        });
-
-    // FlowEngine class (QObject, non-copyable). Python constructs it with no Qt
-    // parent via init<>(), so Python owns it: use the default unique_ptr holder
-    // (py::nodelete would leak every Python-created engine).
-    py::class_<FlowEngine>(m, "FlowEngine")
-        .def(py::init<>())
-        .def("add_step", &FlowEngine::add_step, py::arg("step"))
-        .def("remove_step", &FlowEngine::remove_step, py::arg("id"))
-        .def("step", [](FlowEngine& e, const std::string& id) -> FlowStep {
-            // Return a copy: FlowEngine::step() points into a std::vector that
-            // add_step/remove_step reallocate, so a borrowed pointer would
-            // dangle. Raise cleanly if the step does not exist.
-            FlowStep* s = e.step(id);
-            if (!s) {
-                throw std::runtime_error("No flow step with id '" + id + "'");
-            }
-            return *s;
-        }, py::arg("id"))
-        .def("steps", [](const FlowEngine& e) { return e.steps(); })
-        .def("step_count", &FlowEngine::step_count)
-        .def("clear_steps", &FlowEngine::clear_steps)
-        .def("run_step", &FlowEngine::run_step, py::arg("id"))
-        .def("run_all", &FlowEngine::run_all)
-        .def("cancel", &FlowEngine::cancel)
-        .def("is_running", &FlowEngine::is_running)
-        .def("topological_sort", &FlowEngine::topological_sort)
-        .def("set_working_directory", &FlowEngine::set_working_directory, py::arg("dir"))
-        .def("set_environment", &FlowEngine::set_environment,
-             py::arg("key"), py::arg("value"))
-        .def_property_readonly("working_directory",
-            [](const FlowEngine& e) { return e.working_directory(); })
-        .def("__repr__", [](const FlowEngine& e) {
-            return "<FlowEngine with " + std::to_string(e.step_count()) + " steps>";
         });
 
     // ChipletFormat for loading/saving

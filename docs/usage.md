@@ -23,14 +23,15 @@ Once open:
 - the 2D view opens the selected die's layout in KLayout;
 - the Hierarchy and Properties panels list the components and their values;
 - the Net Graph (View menu) shows the assembly's connectivity;
-- the Flow Pipeline panel appears when the file has a `flow:` block. Its steps
-  run programs the file names, so open only files you trust.
+- the Flow Pipeline panel appears when the file's `flow:` block has steps and
+  lists them. Studio starts none of the programs they name.
 
 ## Python console
 
 View > Python Console (`` Ctrl+` ``) opens an interpreter with the
-`chiplet_studio` module loaded. `get_current_assembly()` returns the open
-assembly. `save_assembly` refuses an existing file that is not the loaded
+`chiplet_studio` module loaded. The console does not reach the design open in
+the window: `get_current_assembly()` raises an error there. Load a file with
+`load_assembly(path)` instead. `save_assembly` refuses an existing file that is not the loaded
 one, and a loaded file that changed on disk since it was opened.
 
 ## Environment

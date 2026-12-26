@@ -60,7 +60,8 @@ public:
 
     /**
      * Set the assembly and command processor for scripts.
-     * Scripts can access this assembly via get_current_assembly().
+     * The console imports the standalone chiplet_studio module, which does not
+     * see this assembly: get_current_assembly() raises there.
      * @param assembly The assembly to expose to scripts
      * @param processor The command processor for undoable operations
      */

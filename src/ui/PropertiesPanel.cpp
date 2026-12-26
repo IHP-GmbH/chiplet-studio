@@ -6,6 +6,7 @@
  */
 
 #include "PropertiesPanel.h"
+#include "ComponentTypeLabel.h"
 #include "UnitConverter.h"
 #include "core/Assembly.h"
 #include "core/Technology.h"
@@ -107,6 +108,7 @@ void PropertiesPanel::createGroupBoxes()
     compLayout->setSpacing(4);
     addPropertyRow(compLayout, "ID:", m_idLabel);
     addPropertyRow(compLayout, "Type:", m_typeLabel);
+    m_typeLabel->setTextFormat(Qt::PlainText);  // it can be text from the file
     addPropertyRow(compLayout, "Technology:", m_techLabel);
     addPropertyRow(compLayout, "Connection:", m_connectionLabel);
     m_mainLayout->addWidget(m_componentGroup);
@@ -341,7 +343,7 @@ void PropertiesPanel::updateComponentGroup()
     if (!comp) return;
 
     m_idLabel->setText(QString::fromStdString(comp->id()));
-    m_typeLabel->setText(typeToString(comp->type()));
+    m_typeLabel->setText(componentTypeLabel(*comp));
     m_techLabel->setText(comp->technology().empty() ?
                          "-" : QString::fromStdString(comp->technology()));
     m_connectionLabel->setText(comp->connection().empty() ?
@@ -1163,17 +1165,6 @@ QString PropertiesPanel::formatValue(double um) const
 QString PropertiesPanel::formatDegrees(double degrees) const
 {
     return QString::number(degrees, 'f', 2) + QString::fromUtf8("\u00B0");  // degree symbol
-}
-
-QString PropertiesPanel::typeToString(ComponentType type) const
-{
-    switch (type) {
-        case ComponentType::Die: return "Die";
-        case ComponentType::DieArray: return "Die Array";
-        case ComponentType::Interposer: return "Interposer";
-        case ComponentType::Substrate: return "Substrate";
-    }
-    return "Unknown";
 }
 
 } // namespace chiplet

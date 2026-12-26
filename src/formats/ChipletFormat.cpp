@@ -88,6 +88,16 @@ std::string component_type_to_string(ComponentType t)
     return "die";
 }
 
+namespace {
+// A component type this Studio handles: one the two functions above map both
+// ways. The format leaves the set open, so a file may name any other; such a
+// design is shown, never written.
+bool is_handled_component_type(const std::string& s)
+{
+    return component_type_to_string(string_to_component_type(s)) == s;
+}
+} // namespace
+
 // interface_type_from_string / interface_type_to_string are gone. The mapping
 // they held now lives with the value it describes, in core/Interface.h, as one
 // table read in both directions. The pair here was two hand-written switches
@@ -264,14 +274,16 @@ const std::vector<ChipletFormat::string_type>& ChipletFormat::warnings() const
     return m_warnings;
 }
 
-std::unique_ptr<Assembly> ChipletFormat::load(const string_type& path)
+std::unique_ptr<Assembly> ChipletFormat::load(const string_type& path,
+    UnfinishedDesign unfinished, OpenAs openAs)
 {
     const auto identity = canonical_destination(path);
     const auto text = read_binary(path);
-    auto assembly = load_buffer(text, path);
+    auto assembly = load_buffer(text, path, unfinished == UnfinishedDesign::OpenReadOnly);
     auto state = assembly->document_persistence();
     state.source_path = std::filesystem::absolute(path).lexically_normal().string();
     state.primary = SaveReceipt{state.m_identity, identity, text};
+    state.m_view_only = openAs == OpenAs::ViewOnly;
     assembly->set_document_persistence(std::move(state));
     return assembly;
 }
@@ -351,7 +363,26 @@ std::unique_ptr<Assembly> ChipletFormat::load_buffer(
     }
 
     auto assembly = std::make_unique<Assembly>();
-    assembly->set_document_persistence(capture_context(text, path));
+    {
+        auto state = capture_context(text, path);
+        // The reader let an unfinished design through only because the caller
+        // asked to open it read-only; record what finishes it. The default is
+        // the one the vendored reader names when it refuses such a file
+        // (chiplet_format_io.cpp, the finalize_required checks); a test ties
+        // the two together.
+        static const std::string kDefaultFinalizer = "hyp_to_gds.py --update-chiplet-file";
+        if (doc.metadata.finalize_required)
+            state.m_finalizer = doc.metadata.finalizer.empty()
+                ? kDefaultFinalizer : doc.metadata.finalizer;
+        // A component of a type this Studio does not handle is drawn as a die
+        // and written back as the file wrote it (below), and the design is
+        // read-only.
+        std::set<std::string> unmodelled;
+        for (const auto& c : doc.components)
+            if (!is_handled_component_type(c.type)) unmodelled.insert(c.type);
+        state.m_unmodelled_types.assign(unmodelled.begin(), unmodelled.end());
+        assembly->set_document_persistence(std::move(state));
+    }
 
     // --- Assembly metadata ---
     assembly->set_name(doc.assembly.name);
@@ -401,10 +432,10 @@ std::unique_ptr<Assembly> ChipletFormat::load_buffer(
     // files before they cause silent geometry mismatches).
     constexpr double kPositionWarnThreshold_um = 1.0e5;
     std::vector<std::string> missingAnchor;
-
     for (const auto& c : doc.components) {
         auto component = std::make_unique<Component>(
             c.id, string_to_component_type(c.type));
+        if (!is_handled_component_type(c.type)) component->set_unmodelled_type(c.type);
 
         if (!c.technology.empty()) component->set_technology(c.technology);
         if (!c.connection.empty()) component->set_connection(c.connection);
@@ -724,8 +755,7 @@ std::unique_ptr<Assembly> ChipletFormat::load_buffer(
         // block survives the next save untouched, because writeSourceBytes keys
         // on the bytes and not on has_flow, so nothing the author wrote is lost
         // and the reference can be fixed here or in a text editor. What the
-        // user gives up meanwhile is running the flow, which was never going to
-        // work with a reference that does not resolve.
+        // user gives up meanwhile is seeing the steps listed.
         //
         // YAML::Load is inside the guard too: the block is opaque to the
         // reader, so nothing upstream has promised these bytes parse.
@@ -739,19 +769,18 @@ std::unique_ptr<Assembly> ChipletFormat::load_buffer(
             m_warnings.push_back(
                 std::string("the flow block could not be read (") + e.what() +
                 "), so this document opened without it. The block itself is "
-                "intact and saving keeps it exactly as it is; the flow cannot "
-                "be run until the reference resolves.");
+                "intact and saving keeps it exactly as it is; its steps "
+                "are not listed until it can be read.");
         }
 
         // working_directory stays exactly as the document declared it, empty
         // included. It used to be filled in here with this loader's own
         // absolute base path, which is a fact about the machine that opened the
-        // file and not about the design; the effective directory is a RUNTIME
-        // question, resolved by whoever runs the flow
-        // (MainWindow::populateFlowEngine) against the file's own directory.
+        // file and not about the design; the effective directory is a question
+        // for whoever runs the flow.
 
         // Definition and bytes together. The FlowDefinition is what this
-        // program RUNS; the bytes are what it WRITES. They are not the same
+        // program LISTS; the bytes are what it WRITES. They are not the same
         // job, and conflating them is how a round trip loses the half of the
         // block this program does not model. This is the one place that may
         // attach bytes, because this is the one place that has them.
@@ -1227,7 +1256,8 @@ std::string ChipletFormat::serialize(const Assembly& assembly, const string_type
         for (const auto& comp : assembly.components()) {
             out << YAML::BeginMap;
             out << YAML::Key << "id" << YAML::Value << qs(comp->id());
-            out << YAML::Key << "type" << YAML::Value << qs(component_type_to_string(comp->type()));
+            out << YAML::Key << "type" << YAML::Value << qs(comp->unmodelled_type().value_or(
+                component_type_to_string(comp->type())));
 
             // Anchor convention is part of the canonical contract and
             // must always be emitted explicitly so downstream readers
@@ -1766,6 +1796,18 @@ std::string ChipletFormat::serialize(const Assembly& assembly, const string_type
 SaveReceipt ChipletFormat::save_snapshot(const Assembly& assembly,
     const string_type& path, const SaveRequest& request)
 {
+    const auto& document = assembly.document_persistence();
+    if (!document.finalizer().empty())
+        throw ChipletFormatException(path + ": this design is not finished and was opened "
+            "read-only, so it is not saved. To get the final design, run "
+            + document.finalizer() + " and open its result.");
+    if (!document.unmodelled_types().empty())
+        throw ChipletFormatException(path + ": this design has components of a type this "
+            "version of Studio does not handle (" + document.unmodelled_types_listed()
+            + "), so it is not saved.");
+    if (document.view_only())
+        throw ChipletFormatException(path + ": this design was opened view only, so it is "
+            "not saved.");
     if (request.expected && request.expected->m_identity != assembly.document_persistence().m_identity)
         throw ChipletFormatException("Refusing a save receipt issued for another document");
     // No mutable model reference enters serialization or admission.
@@ -1857,6 +1899,13 @@ std::optional<std::pair<std::string, std::string>> recovery_receipt(const QJsonV
 }
 } // namespace
 
+void ChipletFormat::make_view_only(Assembly& assembly)
+{
+    DocumentPersistence state = assembly.document_persistence();
+    state.m_view_only = true;
+    assembly.set_document_persistence(std::move(state));
+}
+
 std::string ChipletFormat::encode_recovery(const Assembly& assembly)
 {
     const auto current = serialize(assembly, {});
@@ -1866,6 +1915,10 @@ std::string ChipletFormat::encode_recovery(const Assembly& assembly)
         {"source_bytes", recovery_bytes(state.source_bytes)},
         {"primary", recovery_receipt(state.primary)},
         {"autosave", recovery_receipt(state.autosave)}};
+    // Only a view-only document carries the key, so every other checkpoint keeps
+    // its bytes, and a Studio that does not know the key refuses the checkpoint
+    // rather than recovering the design editable.
+    if (state.m_view_only) object.insert("view_only", true);
     const auto bytes = QJsonDocument(object).toJson(QJsonDocument::Compact);
     return std::string(bytes.constData(), static_cast<std::size_t>(bytes.size()));
 }
@@ -1883,7 +1936,10 @@ std::unique_ptr<Assembly> ChipletFormat::decode_recovery(const std::string& payl
     // which QJsonDocument alone would otherwise silently collapse.
     if (document.toJson(QJsonDocument::Compact) != QByteArray(payload.data(), static_cast<int>(payload.size())))
         throw ChipletFormatException("Recovery payload is not the canonical encoded checkpoint");
-    if (object.size() != 6 || object.value("version") != QJsonValue(1)
+    const bool viewOnly = object.contains("view_only");
+    if (viewOnly && object.value("view_only") != QJsonValue(true))
+        throw ChipletFormatException("Recovery payload states view_only other than true");
+    if (object.size() != (viewOnly ? 7 : 6) || object.value("version") != QJsonValue(1)
         || !object.contains("primary") || !object.contains("autosave"))
         throw ChipletFormatException("Unsupported recovery payload version or fields");
     const auto current = recovery_bytes(object.value("current"));
@@ -1940,6 +1996,10 @@ std::unique_ptr<Assembly> ChipletFormat::decode_recovery(const std::string& payl
             throw ChipletFormatException("Recovered document changed opaque root bytes");
     // Current flow is restored by load_buffer. Original bytes are never promoted
     // to the edited document, nor edited bytes to a destination baseline.
+    // A checkpoint of an unfinished design recovers as one: still read-only.
+    state.m_finalizer = currentState.m_finalizer;
+    state.m_unmodelled_types = currentState.m_unmodelled_types;
+    state.m_view_only = viewOnly;
     assembly->set_document_persistence(std::move(state));
     return assembly;
     } catch (const chiplet_format_io::ChipletFormatError& error) {

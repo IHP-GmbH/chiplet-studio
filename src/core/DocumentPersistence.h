@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2026 IHP GmbH
 #pragma once
 
+#include "core/OneLine.h"
+
 #include <optional>
 #include <memory>
 #include <string>
@@ -61,8 +63,41 @@ struct DocumentPersistence {
     std::vector<PreservedRoot> roots; // Unsupported roots and source flow, in order.
     std::optional<SaveReceipt> primary;
     std::optional<SaveReceipt> autosave;
+    // A read-only design is unfinished, has components of a type this Studio
+    // does not handle, or is view only. Every save of it is refused, and so is
+    // every edit through the Python bindings' handles. An unfinished design is
+    // one the file says the flow wrote before its last step
+    // (_metadata.finalize_required). Set only by ChipletFormat.
+    bool read_only() const
+    {
+        return m_finalizer.has_value() || !m_unmodelled_types.empty() || m_view_only;
+    }
+    // The command that finishes it: the file's _metadata.finalizer, or the
+    // format's default. Empty for a finished design.
+    std::string finalizer() const { return m_finalizer.value_or(std::string()); }
+    // It is view only: loaded with OpenAs::ViewOnly, or made so by
+    // ChipletFormat::make_view_only (Studio's --view-only argument). Nothing
+    // clears it. Set only by ChipletFormat.
+    bool view_only() const { return m_view_only; }
+    // The component types the file names that this Studio does not handle,
+    // sorted and each once. Nothing clears them. Set only by ChipletFormat.
+    const std::vector<std::string>& unmodelled_types() const { return m_unmodelled_types; }
+    // The same, joined with ", " for a message: each on one line, and the list
+    // cut when it is long.
+    std::string unmodelled_types_listed() const
+    {
+        std::string listed;
+        for (const auto& type : m_unmodelled_types) {
+            if (!listed.empty()) listed += ", ";
+            listed += type_on_one_line(type);
+        }
+        return cut_short(listed);
+    }
 private:
     friend class ChipletFormat;
+    std::optional<std::string> m_finalizer;
+    bool m_view_only = false;
+    std::vector<std::string> m_unmodelled_types;
     // Process-local document capability, not serialized or a cryptographic key.
     std::shared_ptr<const int> m_identity = std::make_shared<const int>(0);
 };

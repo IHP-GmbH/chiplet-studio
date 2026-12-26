@@ -30,6 +30,7 @@ namespace py = pybind11;
 #include "ui/CrashRecoveryDialog.h"
 #include "core/CommandFactory.h"
 #include "core/CommandJournal.h"
+#include "ui/LaunchArgs.h"
 #include "core/Assembly.h"
 #include "core/LayerStackup.h"
 #include "core/Logger.h"
@@ -144,6 +145,17 @@ int main(int argc, char *argv[])
 
     chiplet::MainWindow window;
 
+    // The command line (./chiplet-studio [--view-only] file.chiplet): the file
+    // to open, and whether the designs this Studio opens are view only. Read
+    // before a recovery is installed, so a recovery in a view-only Studio is
+    // view only too.
+    std::vector<std::string> args;
+    for (int i = 1; i < argc; ++i) args.emplace_back(argv[i]);
+    const chiplet::LaunchArgs launch = chiplet::parse_launch_args(args);
+    if (!launch.problem.empty())
+        qWarning("Chiplet Studio: %s", launch.problem.c_str());
+    if (launch.view_only) window.setViewOnlySession();
+
     // If we recovered an assembly, set it in the window
     const bool openedRecovery = static_cast<bool>(recoveredAssembly);
     if (openedRecovery) {
@@ -152,13 +164,14 @@ int main(int argc, char *argv[])
 
     window.show();
 
-    // Open file passed as command-line argument (e.g., ./chiplet-studio file.chiplet)
-    if (argc > 1 && !openedRecovery) {
-        QString filePath = QString::fromLocal8Bit(argv[1]);
+    if (launch.file && !openedRecovery) {
+        QString filePath = QString::fromLocal8Bit(launch.file->c_str());
         if (QFile::exists(filePath)) {
             // Use a single-shot timer to open after the event loop starts
-            QTimer::singleShot(0, &window, [&window, filePath]() {
-                window.openFile(filePath);
+            const auto openAs = launch.view_only ? chiplet::OpenAs::ViewOnly
+                                                 : chiplet::OpenAs::Editable;
+            QTimer::singleShot(0, &window, [&window, filePath, openAs]() {
+                window.openFile(filePath, openAs);
             });
         } else {
             // Diagnose instead of silently ignoring the positional path. The
@@ -168,7 +181,7 @@ int main(int argc, char *argv[])
         }
     }
 
-    if (argc > 1 && openedRecovery) {
+    if (launch.file && openedRecovery) {
         qWarning("Chiplet Studio: the command-line document was not opened over "
                  "the selected recovery. Use File > Open after reviewing it.");
         window.statusBar()->showMessage(QObject::tr(

@@ -6,6 +6,9 @@
 #include <QtGlobal>
 #include <QString>
 #include <QCryptographicHash>
+#include <QByteArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <sstream>
 #include <filesystem>
@@ -2427,6 +2430,26 @@ TEST(SeparatorEscaping, NoFixtureDerivedEmissionSiteEscapesTheSweep)
         const std::string out = (directory / ("sweep_out_" + std::to_string(swept)
                                               + ".chiplet")).string();
         ASSERT_FALSE(std::filesystem::exists(out));
+        if (reloaded->document_persistence().read_only()) {
+            // The mutation made a value Studio does not handle (a component
+            // type), so the design opens read-only and is never saved. The one
+            // place its writer still runs is a recovery checkpoint, whose
+            // design bytes it writes, so the site is checked there.
+            EXPECT_THROW(fmt.save(*reloaded, out), ChipletFormatException) << target;
+            EXPECT_FALSE(std::filesystem::exists(out)) << target;
+            const std::string checkpoint = fmt.encode_recovery(*reloaded);
+            const QByteArray current = QByteArray::fromBase64(
+                QJsonDocument::fromJson(QByteArray(checkpoint.data(),
+                                                   static_cast<int>(checkpoint.size())))
+                    .object().value("current").toString().toLatin1());
+            ASSERT_FALSE(current.isEmpty()) << target;
+            ++swept;
+            EXPECT_EQ(std::string(current.constData(), static_cast<std::size_t>(current.size()))
+                          .find(kLS), std::string::npos)
+                << "the emission site for '" << target << "' wrote a raw U+2028 "
+                   "into a recovery checkpoint.";
+            continue;
+        }
         fmt.save(*reloaded, out);
         ++swept;
         EXPECT_EQ(readWholeFile(out).find(kLS), std::string::npos)

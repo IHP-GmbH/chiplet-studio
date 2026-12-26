@@ -3,7 +3,7 @@
 # SPDX-FileCopyrightText: 2026 IHP GmbH
 # Run OpenROAD's check_3dblox on an exported 3Dblox assembly inside a
 # locally built OpenROAD image (see README.md). Exits non-zero if the
-# linter reports any warning or error, so a flow step turns red on
+# linter reports any warning or error, so a flow step fails on
 # geometry findings, not just on crashes.
 set -euo pipefail
 
