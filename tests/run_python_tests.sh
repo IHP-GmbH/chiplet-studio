@@ -20,6 +20,7 @@ PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 # not always the in-source build/ this default assumes.
 export PYTHONPATH="${CHIPLET_PYTHON_MODULE_DIR:-${PROJECT_DIR}/build/python}:${PYTHONPATH}"
 export CHIPLET_FIXTURES="${SCRIPT_DIR}/fixtures"
+export CHIPLET_CMAKELISTS="${PROJECT_DIR}/CMakeLists.txt"
 
 echo "=== Chiplet Studio Python Binding Tests ==="
 echo ""
@@ -27,6 +28,7 @@ echo ""
 python3 << 'EOF'
 import sys
 import os
+import re
 import tempfile
 
 print("Test 1: Module import and version...")
@@ -34,7 +36,9 @@ try:
     import chiplet_studio as cs
     print(f"  Module imported successfully")
     print(f"  Version: {cs.__version__}")
-    assert cs.__version__ == "0.1.0", f"Unexpected version: {cs.__version__}"
+    with open(os.environ["CHIPLET_CMAKELISTS"], encoding="utf-8") as f:
+        number = re.search(r"^project\(chiplet-studio VERSION (\S+) ", f.read(), re.M).group(1)
+    assert cs.__version__ == number, f"the module says {cs.__version__}, CMakeLists.txt {number}"
     print("  PASS")
 except Exception as e:
     print(f"  FAIL: {e}")

@@ -60,7 +60,7 @@ int main(int argc, char *argv[])
     // Redirect this session's diagnostics to a timestamped log file in the
     // invocation directory before anything else can print, so launching from a
     // shell does not spam the terminal. See chiplet::Logger for the env knobs.
-    chiplet::Logger::init(argc, argv, QStringLiteral("0.1.0"));
+    chiplet::Logger::init(argc, argv, QStringLiteral(CHIPLET_STUDIO_VERSION));
 
 #ifdef HAVE_PYTHON
     // Initialize Python BEFORE Qt to avoid initialization conflicts
@@ -87,7 +87,7 @@ int main(int argc, char *argv[])
 
     QApplication app(argc, argv);
     app.setApplicationName("Chiplet Studio");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion(CHIPLET_STUDIO_VERSION);
 
     // Resolve BlenderGDS configs directory at runtime.
     // CONFIGS_DIR is set at compile time (may point to Docker build path).
