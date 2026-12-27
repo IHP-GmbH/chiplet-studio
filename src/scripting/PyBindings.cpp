@@ -580,7 +580,7 @@ PYBIND11_MODULE(chiplet_studio, m) {
     }, "Get the currently active Assembly from the GUI context");
 
     // Version info
-    m.attr("__version__") = "0.1.0";
+    m.attr("__version__") = CHIPLET_STUDIO_VERSION;
     m.attr("__doc__") = R"doc(
 Chiplet Studio Python API
 

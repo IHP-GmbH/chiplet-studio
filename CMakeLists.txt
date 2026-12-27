@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
-project(chiplet-studio VERSION 0.1.0 LANGUAGES CXX)
+# The number of Chiplet Studio. The build takes it from here; CITATION.cff states it
+# too, and tests/run_python_tests.sh holds the two equal.
+project(chiplet-studio VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -325,8 +327,9 @@ else()
     message(STATUS "KLayout integration: DISABLED (stub implementation)")
 endif()
 
-# BlenderGDS configs directory
+# The number, and the BlenderGDS configs directory
 target_compile_definitions(chiplet-studio PRIVATE
+    CHIPLET_STUDIO_VERSION="${PROJECT_VERSION}"
     CONFIGS_DIR="${CMAKE_SOURCE_DIR}/configs")
 
 # Link Python for embedded interpreter in main executable
@@ -415,7 +418,8 @@ if(HAVE_PYTHON)
         chiplet_gds3d
     )
 
-    target_compile_definitions(chiplet_studio_py PRIVATE HAVE_PYTHON CHIPLET_STANDALONE_PYMODULE)
+    target_compile_definitions(chiplet_studio_py PRIVATE HAVE_PYTHON CHIPLET_STANDALONE_PYMODULE
+        CHIPLET_STUDIO_VERSION="${PROJECT_VERSION}")
 
     # Output as 'chiplet_studio.so' in build directory
     set_target_properties(chiplet_studio_py PROPERTIES
