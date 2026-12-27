@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
-# The number of Chiplet Studio stands here and nowhere else.
+# The number of Chiplet Studio. The build takes it from here; CITATION.cff states it
+# too, and tests/run_python_tests.sh holds the two equal.
 project(chiplet-studio VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -326,7 +327,7 @@ else()
     message(STATUS "KLayout integration: DISABLED (stub implementation)")
 endif()
 
-# BlenderGDS configs directory
+# The number, and the BlenderGDS configs directory
 target_compile_definitions(chiplet-studio PRIVATE
     CHIPLET_STUDIO_VERSION="${PROJECT_VERSION}"
     CONFIGS_DIR="${CMAKE_SOURCE_DIR}/configs")
